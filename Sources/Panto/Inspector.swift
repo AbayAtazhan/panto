@@ -17,6 +17,19 @@ struct Inspector: View {
                     shot(index)
                     Divider()
                 }
+                Picker("Motion", selection: Binding(get: { model.plan.motionProfile ?? .natural }, set: { profile in
+                    model.checkpoint()
+                    model.plan.motionProfile = profile
+                })) {
+                    ForEach(MotionProfile.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
+                }
+                if model.audioTrackCount == 2 {
+                    Toggle("Lower Mac audio during speech", isOn: Binding(get: { model.plan.ducking ?? false }, set: {
+                        model.checkpoint()
+                        model.plan.ducking = $0
+                    })).help("Use track 2 as narration and reduce track 1 while speaking.")
+                }
+                Divider()
                 Label("Canvas", systemImage: "rectangle.inset.filled").font(.headline)
                 Picker("Format", selection: binding(\.preset)) {
                     ForEach(ExportPreset.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
@@ -34,7 +47,7 @@ struct Inspector: View {
                         ForEach(PointerStyle.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
                     }
                     slider("Size", $model.plan.pointerSize, 0.6...3)
-                    Toggle("Smooth motion", isOn: binding(\.smoothing))
+                    Toggle("Smooth motion", isOn: binding(\.smoothing)).disabled(model.plan.motionProfile == .off)
                     Toggle("Hide when idle", isOn: binding(\.autoHide))
                     Toggle("Click rings", isOn: binding(\.ripple))
                 }

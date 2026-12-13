@@ -12,6 +12,8 @@ final class Recorder {
         var target = CaptureTarget()
         var webcam = false
         var editable = true
+        var gain = 1.0
+        var displayNumber: Int?
     }
 
     struct Result {
@@ -23,6 +25,7 @@ final class Recorder {
         let width: Int
         let height: Int
         var metadata = RecordingMetadata()
+        var audioTrackCount: Int?
     }
 
     enum RecorderError: LocalizedError {
@@ -41,6 +44,7 @@ final class Recorder {
         }
     }
 
+    private(set) var currentURL: URL?
     private var stream: SCStream?
     private var output: CaptureOutput?
     private var tracker: ClickTracker?
@@ -77,8 +81,9 @@ final class Recorder {
 
         let directory = FileManager.default.pantoRecordingsDirectory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = FileManager.default.availableURL(directory.appendingPathComponent("Panto \(Self.timestamp()).mov"))
-        let output = try CaptureOutput(url: url, configuration: configuration)
+        let suffix = options.displayNumber.map { " — \($0)" } ?? ""
+        let url = FileManager.default.availableURL(directory.appendingPathComponent("Panto \(Self.timestamp())\(suffix).mov"))
+        let output = try CaptureOutput(url: url, configuration: configuration, filter: filter)
         let stream = SCStream(filter: filter, configuration: configuration, delegate: output)
         interruption = nil
         output.onFailure = { [weak self, weak output] message in
@@ -87,6 +92,7 @@ final class Recorder {
             self.onInterruption?(message)
         }
         output.onLevel = onLevel
+        output.gain = options.gain
         self.output = output
         self.stream = stream
         do {
@@ -117,6 +123,7 @@ final class Recorder {
             throw RecorderError.captureFailed(error.localizedDescription)
         }
 
+        currentURL = url
         output.checkForFirstFrame()
         manualEvents = []
         let tracker = ClickTracker(screenFrame: source.frame, windowID: options.target.choice?.windowID, editable: options.editable)
@@ -124,11 +131,12 @@ final class Recorder {
         self.tracker = tracker
     }
 
-    func setPaused(_ paused: Bool) {
-        let now = CACurrentMediaTime()
+    func setPaused(_ paused: Bool, at now: Double) {
         tracker?.setPaused(paused, at: now)
         output?.setPaused(paused, at: now)
     }
+
+    func contains(_ point: CGPoint) -> Bool { tracker?.frame.contains(point) == true }
 
     func addManualZoom() -> Bool {
         guard stream != nil, let click = tracker?.manual() else { return false }
@@ -136,9 +144,9 @@ final class Recorder {
         return true
     }
 
-    func stop() async throws -> Result {
+    func stop(at endHost: Double) async throws -> Result {
         guard let stream, let output else { throw RecorderError.noStream }
-        let endHost = CACurrentMediaTime()
+        currentURL = nil
         self.stream = nil
         self.output = nil
         tracker?.stop()
@@ -216,14 +224,37 @@ final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
     private let height: Int
     private var closed = false
     private var clock = CaptureClock()
+    var gain = 1.0
     private var lastLevel = 0.0
+    private let resumeFilter: SCContentFilter?
+    private let resumeConfig: SCStreamConfiguration
+    private var heartbeat: DispatchSourceTimer?
+    private var awaitingRefresh = false
     var onLevel: (@MainActor (Double) -> Void)?
     var origin: Double { firstPTS?.seconds ?? 0 }
 
     var readyForTestFrame: Bool { queue.sync { writer.status == .writing && video.isReadyForMoreMediaData } }
 
     func setPaused(_ value: Bool, at time: Double) {
-        queue.async { [self] in clock.setPaused(value, at: time) }
+        queue.async { [self] in
+            guard !closed else { return }
+            clock.setPaused(value, at: time)
+            guard !value, let filter = resumeFilter else { return }
+            // A static window may not emit a complete frame after a pause.
+            // Request the current picture using the original capture filter only.
+            awaitingRefresh = true
+            SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: resumeConfig) { [weak self] sample, _ in
+                guard let self, let sample, sample.isValid else { return }
+                self.queue.async {
+                    guard !self.closed, self.awaitingRefresh, self.clock.timestamp(time) != nil,
+                          let frame = sample.imageBuffer,
+                          CVPixelBufferGetWidth(frame) == self.width, CVPixelBufferGetHeight(frame) == self.height else { return }
+                    // Round upwards so timestamp conversion never puts a refresh inside the pause.
+                    let tick = CMTime(value: Int64(ceil(time * 60000)), timescale: 60000)
+                    self.appendFrame(frame, at: tick)
+                }
+            }
+        }
     }
 
     func cameraTime(_ time: CMTime) -> CMTime? {
@@ -240,10 +271,23 @@ final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
     private var hasAudio = false
     private var hasMic = false
 
-    init(url: URL, configuration: SCStreamConfiguration) throws {
+    init(url: URL, configuration: SCStreamConfiguration, filter: SCContentFilter? = nil) throws {
+        resumeFilter = filter
+        let image = SCStreamConfiguration()
+        image.width = configuration.width
+        image.height = configuration.height
+        image.pixelFormat = kCVPixelFormatType_32BGRA
+        image.showsCursor = configuration.showsCursor
+        image.ignoreShadowsSingleWindow = configuration.ignoreShadowsSingleWindow
+        image.scalesToFit = configuration.scalesToFit
+        image.captureResolution = configuration.captureResolution
+        if !configuration.sourceRect.isEmpty { image.sourceRect = configuration.sourceRect }
+        resumeConfig = image
         width = configuration.width
         height = configuration.height
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        // Periodic movie fragments keep completed intervals readable after interruption.
+        writer.movieFragmentInterval = CMTime(seconds: 2, preferredTimescale: 600)
         self.writer = writer
         let settings = Self.videoSettings(width: width, height: height)
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else {
@@ -268,6 +312,19 @@ final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         mic = configuration.captureMicrophone ? try makeAudio(channels: 1) : nil
         super.init()
         guard writer.startWriting() else { throw failure }
+        if filter != nil {
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(deadline: .now() + 1, repeating: 1)
+            timer.setEventHandler { [weak self] in
+                guard let self, !self.closed, !self.awaitingRefresh, let frame = self.lastFrame,
+                      let last = self.lastPTS else { return }
+                let now = CACurrentMediaTime()
+                guard let t = self.clock.timestamp(now), t - last.seconds > 0.9 else { return }
+                self.appendFrame(frame, at: CMTime(seconds: now, preferredTimescale: 60000))
+            }
+            heartbeat = timer
+            timer.resume()
+        }
     }
 
     private var failure: RecorderError {
@@ -303,6 +360,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         if adaptor.append(frame, withPresentationTime: pts) {
             lastPTS = pts
             lastFrame = frame
+            awaitingRefresh = false
         } else {
             report(failure.localizedDescription)
         }
@@ -312,6 +370,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         dispatchPrecondition(condition: .onQueue(queue))
         guard let pts = cameraTime(sample.presentationTimeStamp),
               let input = microphone ? mic : audio, input.isReadyForMoreMediaData else { return }
+        let sample = microphone && gain != 1 ? Self.amplify(sample, gain: gain) ?? sample : sample
         if microphone, pts.seconds - lastLevel > 0.08 {
             lastLevel = pts.seconds
             let level = Self.level(sample)
@@ -326,6 +385,40 @@ final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
             return
         }
         if microphone { hasMic = true } else { hasAudio = true }
+    }
+
+    // Never modify a shared ScreenCaptureKit buffer in place.
+    static func amplify(_ input: CMSampleBuffer, gain: Double) -> CMSampleBuffer? {
+        guard let desc = input.formatDescription, input.numSamples > 0 else { return nil }
+        let format = AVAudioFormat(cmAudioFormatDescription: desc)
+        guard let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(input.numSamples)) else { return nil }
+        pcm.frameLength = pcm.frameCapacity
+        guard CMSampleBufferCopyPCMDataIntoAudioBufferList(input, at: 0, frameCount: Int32(input.numSamples),
+                                                          into: pcm.mutableAudioBufferList) == noErr else { return nil }
+        let scale = min(2, max(0, gain))
+        for buffer in UnsafeMutableAudioBufferListPointer(pcm.mutableAudioBufferList) {
+            guard let raw = buffer.mData else { return nil }
+            let n = Int(buffer.mNumberChannels) * Int(pcm.frameLength)
+            switch format.commonFormat {
+            case .pcmFormatFloat32:
+                let p = raw.assumingMemoryBound(to: Float.self)
+                for i in 0..<n { p[i] = min(1, max(-1, p[i] * Float(scale))) }
+            case .pcmFormatInt16:
+                let p = raw.assumingMemoryBound(to: Int16.self)
+                for i in 0..<n { p[i] = Int16(clamping: Int(Double(p[i]) * scale)) }
+            case .pcmFormatInt32:
+                let p = raw.assumingMemoryBound(to: Int32.self)
+                for i in 0..<n { p[i] = Int32(clamping: Int(Double(p[i]) * scale)) }
+            default: return nil
+            }
+        }
+        var output: CMSampleBuffer?
+        guard CMAudioSampleBufferCreateWithPacketDescriptions(allocator: nil, dataBuffer: nil, dataReady: false,
+            makeDataReadyCallback: nil, refcon: nil, formatDescription: desc, sampleCount: input.numSamples,
+            presentationTimeStamp: input.presentationTimeStamp, packetDescriptions: nil, sampleBufferOut: &output) == noErr,
+            let output else { return nil }
+        do { try output.setDataBuffer(fromAudioBufferList: pcm.audioBufferList); return output }
+        catch { return nil }
     }
 
     private static func level(_ sample: CMSampleBuffer) -> Double {
@@ -354,7 +447,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
 
     func checkForFirstFrame() {
         queue.asyncAfter(deadline: .now() + 6) { [weak self] in
-            guard let self, !self.closed, self.lastFrame == nil else { return }
+            guard let self, !self.closed, self.lastFrame == nil, self.clock.pausedAt == nil else { return }
             self.report(self.failure.localizedDescription)
         }
     }
@@ -362,6 +455,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
     func cancel() {
         queue.async {
             self.closed = true
+            self.heartbeat?.cancel()
             if self.writer.status == .writing { self.writer.cancelWriting() }
         }
     }
@@ -370,6 +464,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         try await withCheckedThrowingContinuation { continuation in
             queue.async { [self] in
                 closed = true
+                heartbeat?.cancel()
                 guard writer.status == .writing, let firstPTS, let lastPTS, let lastFrame else {
                     if writer.status == .writing { writer.cancelWriting() }
                     continuation.resume(throwing: failure)

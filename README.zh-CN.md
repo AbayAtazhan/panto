@@ -9,19 +9,17 @@ Panto 是一款原生 macOS 录屏和剪辑工具。用鼠标点击或快捷键�
 
 <p align="center"><img src="docs/demo.gif" width="760" alt="模拟录屏中的两次自动缩放"></p>
 
-## 安装 Panto 0.7.0
+## 下载 Panto 0.7.0
 
-[下载源码](https://github.com/AbayAtazhan/panto/archive/refs/heads/main.zip) · [已发布版本](https://github.com/AbayAtazhan/panto/releases/latest) · [更新日志](CHANGELOG.md)
+**[下载 DMG](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/Panto.dmg)** · [ZIP 压缩包](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/Panto.zip) · [校验值](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/SHA256SUMS.txt) · [版本说明](https://github.com/AbayAtazhan/panto/releases/tag/v0.7.0)
 
-主分支 `main` 当前为 **0.7.0**。要使用这个版本，请安装 Swift 6 和 Xcode 命令行工具，然后从源码构建。下载已打包的应用前，请先确认发布页上的版本号。
+适用于运行 **macOS 15 或更高版本的 Apple 芯片和 Intel Mac**。打开 DMG，将 Panto 拖入「应用程序」文件夹。此版本使用临时签名，尚未经过 Apple 公证。如果 macOS 阻止打开，请使用 Swift 6 和 Xcode 命令行工具从该版本的源码构建。
 
 ```sh
-git clone https://github.com/AbayAtazhan/panto.git
+git clone --branch v0.7.0 --depth 1 https://github.com/AbayAtazhan/panto.git
 cd panto
 make run
 ```
-
-运行 `make dmg` 生成 `build/Panto-0.7.0.dmg`。打开镜像，将 Panto 拖入「应用程序」文件夹。本地构建使用开发签名或临时签名，尚未经过 Apple 公证。
 
 ## 录制
 
@@ -32,8 +30,11 @@ make run
 3. 在录制窗口按 ⌘R，按提示授予屏幕录制权限，必要时重新启动 Panto。三秒倒计时可以取消，也可以在设置中关闭。
 4. 通过菜单栏或录制控制条暂停、继续、添加缩放或结束录制。停止后会自动打开编辑器。
 
+连接多台显示器时，选择「所有显示器」即可为每台显示器单独保存视频。麦克风、系统声音和摄像头画面仅保存到所选显示器的录制中。其他视频可在「项目」中找到。
+
 ## 剪辑和导出
 
+- 在编辑器中选择「关闭」「自然」或「灵敏」运动效果。录制前可以调整麦克风增益。使用双音轨时，可在第 2 条音轨出现旁白时自动降低第 1 条音轨的音量。
 - 在画面上点击要放大的位置，拖动时间线上的缩放块以调整时间。选中缩放块后可以单独设置倍率和时长。用 ⌘Z 撤销，⇧⌘Z 重做。
 - 放大时间线进行精细剪辑。可以裁掉片头或片尾，也可以标记起点，再移到终点删除中间片段。原视频会保留。
 - 调整背景、边距、圆角、阴影和摄像头画面大小。可更换指针样式、平滑移动轨迹、显示点击光圈或在指针静止时自动隐藏。
@@ -51,11 +52,11 @@ make run
 
 ## 项目和隐私
 
-最近项目最多显示 15 个视频。按 ⌘O 可以打开本地 MOV 或 MP4。剪辑会自动保存。应用意外退出后会尝试恢复上次打开的编辑项目。尚未完成的录制可能无法恢复。
+最近项目最多显示 15 个视频。按 ⌘O 可以打开本地 MOV 或 MP4。剪辑会自动保存。应用意外退出后会尝试恢复上次打开的编辑项目。录制意外中断后，请在「项目」中检查已保存的片段。最后几秒、缩放、指针轨迹和摄像头同步信息可能丢失。
 
 录制文件和独立的摄像头视频（`.camera.mov`）位于 `~/Movies/Panto/`。请保留原文件名和路径。开启可编辑指针后，原始 MOV 中不含指针。指针轨迹和剪辑数据保存在 `~/Library/Application Support/Panto/Projects/`。备份时请同时保存这两个目录。从最近项目移除只会清除列表记录。
 
-录制、剪辑和导出均可离线完成。自动检查更新默认关闭。
+录制、剪辑和导出均可离线完成。下载版通过带签名的 Sparkle 更新源检查更新。默认源码构建通过 GitHub Releases 检查更新。自动检查默认关闭。
 
 ## 快捷键
 

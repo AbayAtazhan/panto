@@ -9,6 +9,7 @@ final class EditorModel: ObservableObject, Identifiable {
     let size: CGSize
     let player: AVPlayer
     let metadata: RecordingMetadata
+    let audioTrackCount: Int
     let store: ProjectStore?
     @Published var plan: EditPlan { didSet { scheduleSave() } }
     var shots: [ZoomShot] { plan.shots }
@@ -73,6 +74,7 @@ final class EditorModel: ObservableObject, Identifiable {
     init(result: Recorder.Result, zoom: Double, store: ProjectStore? = nil,
          saved: (ProjectStore.Document, RecordingMetadata)? = nil) {
         input = result.url
+        audioTrackCount = result.audioTrackCount ?? ((result.hasSystemAudio ? 1 : 0) + (result.hasMicrophone ? 1 : 0))
         self.store = store
         duration = max(result.duration, 1.0 / 60)
         size = CGSize(width: result.width, height: result.height)

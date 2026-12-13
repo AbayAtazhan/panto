@@ -70,10 +70,14 @@ enum Renderer {
             webcam = try await add(camera, type: .video, offset: metadata.cameraOffset)
         }
         var parameters: [AVAudioMixInputParameters] = []
-        for sourceAudio in try await asset.loadTracks(withMediaType: .audio) {
+        let tracks = try await asset.loadTracks(withMediaType: .audio)
+        for (index, sourceAudio) in tracks.enumerated() {
             if let audioTrack = try await add(sourceAudio, type: .audio, offset: -range.start.seconds) {
                 let p = AVMutableAudioMixInputParameters(track: audioTrack)
                 p.setVolume(1, at: .zero)
+                if plan.ducking == true, tracks.count == 2, index == 0 {
+                    try AudioDucking.apply(to: p, asset: asset, narration: tracks[1], origin: range.start.seconds, cuts: cuts)
+                }
                 parameters.append(p)
             }
         }

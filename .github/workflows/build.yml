@@ -1,0 +1,32 @@
+name: Build and test Panto
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run XCTest
+        run: swift test
+      - name: Build the macOS application
+        run: make app
+      - name: Check signature and localizations
+        run: |
+          codesign --verify --deep --strict build/Panto.app
+          plutil -lint Resources/Info.plist Resources/*.entitlements Resources/*.lproj/*.strings
+      - name: Exercise capture, editing, recovery and export with synthetic video
+        run: build/Panto.app/Contents/MacOS/Panto --selftest
+      - name: Check packaging
+        run: |
+          ./scripts/make_dmg.sh
+          hdiutil verify build/Panto-*.dmg

@@ -18,6 +18,7 @@ final class Webcam: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
         let camera = try AVCaptureDeviceInput(device: device)
         let url = FileManager.default.availableURL(source.deletingPathExtension().appendingPathExtension("camera.mov"))
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        writer.movieFragmentInterval = CMTime(seconds: 2, preferredTimescale: 600)
         self.capture = capture
         video = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 1280, AVVideoHeightKey: 720

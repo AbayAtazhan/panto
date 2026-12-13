@@ -1,3 +1,5 @@
+import Foundation
+import CoreGraphics
 import XCTest
 @testable import Panto
 
@@ -70,5 +72,38 @@ final class ZoomMathTests: XCTestCase {
         // Zooming around the center of a 1000×500 frame moves it by half the size.
         XCTAssertEqual(transform.tx, -500, accuracy: 0.5)
         XCTAssertEqual(transform.ty, -250, accuracy: 0.5)
+    }
+}
+
+final class RecordingTests: XCTestCase {
+    func testLateSamplesFromPauseAreRejected() {
+        var clock = CaptureClock()
+        clock.setPaused(true, at: 5)
+        clock.setPaused(false, at: 8)
+        XCTAssertNil(clock.timestamp(7.9999))
+        XCTAssertEqual(clock.timestamp(8), 5)
+        XCTAssertEqual(clock.timestamp(10), 7)
+    }
+
+    func testCursorProfilesRespectClickPosition() {
+        let points = [PointerSample(t: 0, x: 0.2, y: 0.2), PointerSample(t: 0.03, x: 0.75, y: 0.6, click: true)]
+        for profile in MotionProfile.allCases {
+            let path = PointerPath(points, smooth: true, profile: profile)
+            XCTAssertEqual(path.position(at: 0.03), points[1])
+        }
+    }
+
+    func testLegacyProjectLoadsWithOptionalMixSettings() throws {
+        let data = try JSONEncoder().encode(EditPlan(shots: [], zoom: 2))
+        let plan = try JSONDecoder().decode(EditPlan.self, from: data)
+        XCTAssertNil(plan.ducking)
+        XCTAssertNil(plan.motionProfile)
+    }
+
+    func testCutsStayOnSourceTime() {
+        let list = CutList(duration: 9, cuts: [Span(start: 1, end: 3), Span(start: 2, end: 4)])
+        XCTAssertEqual(list.length, 6)
+        XCTAssertEqual(list.sourceTime(1), 4)
+        XCTAssertEqual(list.outputTime(4), 1)
     }
 }

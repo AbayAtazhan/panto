@@ -15,6 +15,15 @@ struct ContentView: View {
                 audio
                 if settings.details {
                 group("Zoom & Controls") {
+                    if settings.microphone {
+                        row("waveform", "Mic gain", .blue) {
+                            Slider(value: $settings.gain, in: 0.1...2, step: 0.05) { Text("Mic gain") }
+                                .labelsHidden().frame(width: 158)
+                            Text(settings.gain.formatted(.percent.precision(.fractionLength(0))))
+                                .monospacedDigit().foregroundStyle(.secondary).frame(width: 54, alignment: .trailing)
+                        }
+                        separator
+                    }
                     row("cursorarrow.click.2", "Zoom on", .indigo) {
                         Picker("Zoom on", selection: $settings.trigger) {
                             ForEach(TriggerMode.allCases) { mode in
@@ -136,6 +145,7 @@ struct ContentView: View {
                     let active = mode == state.target.mode
                     Button {
                         guard !active else { return }
+                        state.allDisplays = false
                         state.target = CaptureTarget(mode: mode, clean: state.target.clean)
                         state.showingPreview = false
                     } label: {
@@ -166,8 +176,12 @@ struct ContentView: View {
                         ForEach(state.displays) { item in Text(item.name).tag(Optional(item.id)) }
                     }.labelsHidden().frame(maxWidth: 220)
                     if state.target.mode == .display {
-                        Text("\(String(display.pixelWidth)) × \(String(display.pixelHeight))  ·  60 fps")
-                            .font(.callout).foregroundStyle(.secondary)
+                        if state.displays.count > 1 {
+                            Toggle("All displays", isOn: $state.allDisplays).toggleStyle(.checkbox)
+                        } else {
+                            Text("\(String(display.pixelWidth)) × \(String(display.pixelHeight))  ·  60 fps")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
                     } else if state.target.mode == .area {
                         Button { state.chooseArea() } label: {
                             if let area = state.target.area {
@@ -189,6 +203,10 @@ struct ContentView: View {
                     Image(systemName: state.showingPreview ? "eye.slash" : "eye").font(.title3)
                 }.buttonStyle(.borderless).help("Preview").accessibilityLabel("Preview")
                     .disabled(!state.target.ready || !state.hasScreenPermission)
+            }
+            if state.allDisplays && state.target.mode == .display {
+                Text("One file per display. Preview, audio and camera use the selected display.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }

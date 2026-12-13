@@ -5,8 +5,13 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-13
+
 ### Added
-- 0.7.0 preview with window, app and area capture, countdown, pause, optional webcam and microphone meter.
+- Display, window, app and area capture, a countdown, pause, optional webcam and microphone meter.
+- Separate files for multiple displays, adjustable microphone gain and narration ducking.
+- Off, Natural and Snappy motion profiles, periodic movie fragments and interrupted-recording shortcuts.
+- Universal macOS downloads, signed Sparkle update feed and automatic CI checks.
 - Autosaved local projects, editable cursor, cuts, individual zoom controls, canvas styles and social export presets.
 - Simplified Chinese UI, local captions, optional update checks and accelerated long-session tests.
 - Russian interface, grouped recording settings and a single controls picker.
@@ -14,6 +19,8 @@ versioning: [SemVer](https://semver.org).
 - Synthetic checks for static video, separate audio tracks, mixing, timeline bounds and file preservation.
 
 ### Fixed
+- Refresh a static window on resume. A frame-color regression check covers the elapsed pause.
+- The installer checks the release digest before replacing Panto. Homebrew cleanup preserves recordings.
 - Capture now uses backing pixels on Retina displays and serializes video, system audio and microphone samples.
 - A stopped stream or changed display ends the session. Shortcuts are released after recording.
 - Export creates an MP4 even without zooms, preserves previous files and keeps the camera inside the frame.

@@ -42,7 +42,9 @@ final class AppState: ObservableObject {
     private let areaPicker = AreaPicker()
     private var didRestore = false
     private var startedCountdown = false
-    private let recorder = Recorder()
+    private let recorder = RecordingGroup()
+    @Published var allDisplays = false
+    private var secondaryDisplays: [Display] = []
     private let hud = HUDController()
     private let notchHUD = NotchHUDController()
     private var recordingDisplay: Display?
@@ -80,7 +82,8 @@ final class AppState: ObservableObject {
             return Display(id: id, name: screen.localizedName, pixelWidth: screen.pantoWidth,
                            pixelHeight: screen.pantoHeight, supportsNotch: NotchHUDController.notchFrame(for: screen) != nil)
         }
-        if let recordingDisplay, !displays.contains(recordingDisplay) {
+        if displays.count < 2 { allDisplays = false }
+        if let recordingDisplay, !displays.contains(recordingDisplay) || secondaryDisplays.contains(where: { !displays.contains($0) }) {
             stop(reason: String(localized: "The recorded display changed. Panto stopped recording."))
         }
         if phase == .idle, !displays.isEmpty, selectedDisplay == nil {
@@ -184,7 +187,8 @@ final class AppState: ObservableObject {
         preview = nil
         phase = .starting
         let options = Recorder.Options(displayID: display.id, systemAudio: settings.systemAudio,
-                                       microphone: settings.microphone, trigger: settings.trigger, target: target, webcam: webcam, editable: settings.editable)
+                                       microphone: settings.microphone, trigger: settings.trigger, target: target, webcam: webcam, editable: settings.editable, gain: settings.gain)
+        let others = allDisplays && target.mode == .display ? displays.filter { $0.id != display.id } : []
         Task {
             if options.microphone, !(await AVCaptureDevice.requestAccess(for: .audio)) {
                 microphoneDenied = true
@@ -210,7 +214,8 @@ final class AppState: ObservableObject {
                 }
             }
             do {
-                try await recorder.start(options: options)
+                try await recorder.start(options: options, additional: others.map(\.id))
+                secondaryDisplays = others
                 let now = Date()
                 phase = .recording(now)
                 recordingDisplay = display
@@ -258,22 +263,39 @@ final class AppState: ObservableObject {
         phase = .finishing
         paused = false
         recordingDisplay = nil
+        secondaryDisplays = []
         HotKeyCenter.shared.unregister()
         hud.hide()
         notchHUD.hide()
         showWindow()
         Task {
-            do {
-                let result = try await recorder.stop()
-                phase = .idle
-                refreshEnvironment()
-                var notice = reason
-                if webcam && result.metadata.cameraFile == nil { notice = String(localized: "No camera frames received.") }
-                if settings.microphone && !result.hasMicrophone { notice = String(localized: "No microphone audio received.") }
-                edit(result, notice: notice)
-            } catch {
-                fail(error.localizedDescription)
+            let completed = await recorder.stop()
+            phase = .idle
+            refreshEnvironment()
+            var notices = [reason].compactMap { $0 }
+            var videos: [Recorder.Result] = []
+            for item in completed {
+                switch item {
+                case .success(let video): videos.append(video)
+                case .failure(let error): notices.append(error.localizedDescription)
+                }
             }
+            guard let result = videos.first else {
+                fail(notices.first ?? Recorder.RecorderError.noStream.localizedDescription)
+                return
+            }
+            for video in videos.dropFirst().reversed() {
+                remember(video.url)
+                do {
+                    try ProjectStore.shared.save(source: video.url, edits: EditPlan(shots: video.shots, zoom: settings.zoom),
+                                                 position: 0, metadata: video.metadata)
+                } catch { notices.append(error.localizedDescription) }
+            }
+            if videos.count > 1 { notices.append(String(localized: "Other displays are in Projects.")) }
+            if webcam && result.metadata.cameraFile == nil { notices.append(String(localized: "No camera frames received.")) }
+            if settings.microphone && !result.hasMicrophone { notices.append(String(localized: "No microphone audio received.")) }
+            edit(result, notice: notices.isEmpty ? nil : notices.joined(separator: " • "))
+            UserDefaults.standard.removeObject(forKey: "unfinishedRecordings")
         }
     }
 
@@ -295,6 +317,16 @@ final class AppState: ObservableObject {
     func recover() {
         guard !didRestore else { return }
         didRestore = true
+        let defaults = UserDefaults.standard
+        let unfinished = (defaults.stringArray(forKey: "unfinishedRecordings") ?? []).filter {
+            FileManager.default.fileExists(atPath: $0)
+        }
+        defaults.removeObject(forKey: "unfinishedRecordings")
+        if !unfinished.isEmpty {
+            for path in unfinished.reversed() { remember(URL(fileURLWithPath: path)) }
+            message = String(localized: "Recording interrupted. Open Projects to check saved video fragments. The end may be missing.")
+            return
+        }
         if let path = UserDefaults.standard.string(forKey: "activeProject") {
             UserDefaults.standard.removeObject(forKey: "activeProject")
             if FileManager.default.fileExists(atPath: path) { open(URL(fileURLWithPath: path)) }
@@ -319,7 +351,7 @@ final class AppState: ObservableObject {
                 guard duration.isFinite, duration > 0, !frame.isEmpty else { throw RendererError.noVideoTrack }
                 let audio = try await asset.loadTracks(withMediaType: .audio)
                 let result = Recorder.Result(url: url, shots: [], duration: duration, hasSystemAudio: !audio.isEmpty,
-                                             hasMicrophone: false, width: Int(frame.width), height: Int(frame.height))
+                                             hasMicrophone: false, width: Int(frame.width), height: Int(frame.height), audioTrackCount: audio.count)
                 phase = .idle
                 edit(result, notice: nil, saved: saved)
             } catch {
@@ -331,10 +363,7 @@ final class AppState: ObservableObject {
     private func edit(_ result: Recorder.Result, notice: String?,
                       saved: (ProjectStore.Document, RecordingMetadata)? = nil) {
         lastURL = result.url
-        recent.removeAll { $0 == result.url.path }
-        recent.insert(result.url.path, at: 0)
-        recent = Array(recent.prefix(15))
-        UserDefaults.standard.set(recent, forKey: "recentProjects")
+        remember(result.url)
         UserDefaults.standard.set(result.url.path, forKey: "activeProject")
         let model = EditorModel(result: result, zoom: settings.zoom, store: .shared, saved: saved)
         if let notice { model.status = notice }
@@ -354,6 +383,13 @@ final class AppState: ObservableObject {
         editorWindow = EditorWindow(model: model)
         editorWindow?.window.makeKeyAndOrderFront(nil)
         hideWindow()
+    }
+
+    private func remember(_ url: URL) {
+        recent.removeAll { $0 == url.path }
+        recent.insert(url.path, at: 0)
+        recent = Array(recent.prefix(15))
+        UserDefaults.standard.set(recent, forKey: "recentProjects")
     }
 
     func forgetRecent(_ path: String) {

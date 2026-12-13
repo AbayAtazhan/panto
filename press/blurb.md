@@ -3,7 +3,7 @@
 **One-liner:** Panto is a free, open-source macOS screen recorder that turns clicks and hotkeys
 into smooth camera zooms.
 
-## 0.7.0 preview
+## 0.7.0
 
 Record a display, app, window or area. Edit zooms, pointer movement, framing and captions, then export a new MP4. Projects stay on the Mac. Update checks are optional.
 

@@ -276,6 +276,8 @@ enum SelfTest {
         let preview = try await Renderer.prepare(input: raw, plan: EditPlan(shots: shots, zoom: 2), metadata: RecordingMetadata()).video
         try check(preview.renderSize == CGSize(width: 1280, height: 800), "preview size")
         try await validateCapture(in: directory)
+        try await validateFragments(in: directory)
+        try await validateGroup()
         try await validateStudio(raw: raw, shots: shots)
         print("OK")
     }
@@ -365,6 +367,57 @@ extension SelfTest {
 
     // Exercise the actual HEVC writer and both AAC inputs without capturing
     // anything from the desktop or asking for device access.
+    @MainActor
+    private static func validateGroup() throws {
+        var options = Recorder.Options(displayID: 42, systemAudio: true, microphone: true, trigger: .both, webcam: true)
+        let configs = RecordingGroup.configurations(primary: options, additional: [43, 42, 43, 44])
+        try check(configs.map(\.displayID) == [42, 43, 44] && configs[0].webcam && configs[0].microphone, "display selection")
+        try check(configs.dropFirst().allSatisfy { !$0.systemAudio && !$0.microphone && !$0.webcam }, "duplicate audio")
+        options.target.mode = .window
+        try check(RecordingGroup.configurations(primary: options, additional: [43]).count == 1, "window scope")
+        var values: [CGFloat] = []
+        for profile in [MotionProfile.natural, .snappy, .off] {
+            var camera = ZoomCamera(profile: profile)
+            values.append(camera.advance(scale: 2, x: 0.7, y: 0.5, size: CGSize(width: 100, height: 100)).tx)
+        }
+        try check(values[0] > values[1] && values[1] > values[2], "motion profiles")
+    }
+
+    private static func validateFragments(in directory: URL) async throws {
+        print("• validating interrupted movie fragments…")
+        let config = SCStreamConfiguration()
+        config.width = 640
+        config.height = 360
+        let url = directory.appendingPathComponent("live.mov")
+        let snapshot = directory.appendingPathComponent("interrupted.mov")
+        let output = try CaptureOutput(url: url, configuration: config)
+        defer { output.cancel() }
+        var pixel: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 640, 360, kCVPixelFormatType_32BGRA, nil, &pixel)
+        guard let pixel else { throw RendererError.noVideoTrack }
+        CVPixelBufferLockBaseAddress(pixel, [])
+        memset(CVPixelBufferGetBaseAddress(pixel), 125, CVPixelBufferGetDataSize(pixel))
+        CVPixelBufferUnlockBaseAddress(pixel, [])
+        for frame in 0..<600 {
+            var budget = 4000
+            while !output.readyForTestFrame {
+                guard budget > 0 else { throw RendererError.noVideoTrack }
+                budget -= 1
+                try await Task.sleep(for: .milliseconds(1))
+            }
+            output.queue.sync { output.appendFrame(pixel, at: CMTime(value: Int64(frame), timescale: 60)) }
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        // Copy only what has already reached the file. Never call finishWriting on the copy.
+        try FileManager.default.copyItem(at: url, to: snapshot)
+        let interrupted = AVURLAsset(url: snapshot)
+        let duration = try await interrupted.load(.duration).seconds
+        try check(duration >= 2, "no usable fragment")
+        let image = try await AVAssetImageGenerator(asset: interrupted).image(at: CMTime(seconds: 1, preferredTimescale: 60))
+        try check(image.image.width == 640, "interrupted video frame")
+        print("• recovered \(duration)s from an unfinalized 10s capture")
+    }
+
     private static func validateCapture(in directory: URL) async throws {
         print("• checking static frames, two audio inputs and export without zoom…")
         let config = SCStreamConfiguration()
@@ -403,6 +456,23 @@ extension SelfTest {
             try check(abs(try await track.load(.timeRange).duration.seconds - 1) < 0.05, "pause audio timing")
         }
         try check(abs(try await raw.load(.duration).seconds - 1) < 0.05, "static frame duration")
+        var audioPlan = EditPlan(shots: [], zoom: 2)
+        audioPlan.ducking = true
+        let ducked = try await Renderer.prepare(input: url, plan: audioPlan, metadata: RecordingMetadata())
+        var from: Float = 0, to: Float = 0
+        var interval = CMTimeRange.zero
+        let found = ducked.audio.inputParameters.first?.getVolumeRamp(for: CMTime(seconds: 0.05, preferredTimescale: 600),
+            startVolume: &from, endVolume: &to, timeRange: &interval) ?? false
+        try check(found && to < from, "ducking ramp")
+        let voice = try audio(channels: 1, pts: .zero)
+        guard let loud = CaptureOutput.amplify(voice, gain: 2),
+              let rawBuffer = voice.dataBuffer, let loudBuffer = loud.dataBuffer else { throw RendererError.noVideoTrack }
+        func value(_ buffer: CMBlockBuffer) -> Float {
+            var sample: Float = 0
+            _ = CMBlockBufferCopyDataBytes(buffer, atOffset: 120, dataLength: 4, destination: &sample)
+            return sample
+        }
+        try check(abs(value(rawBuffer) - 0.15) < 0.001 && abs(value(loudBuffer) - 0.30) < 0.001, "microphone gain")
         let existing = url.deletingPathExtension().appendingPathExtension("mp4")
         let sentinel = Data("keep".utf8)
         try sentinel.write(to: existing)
@@ -493,7 +563,7 @@ extension SelfTest {
         config.capturesAudio = false
         config.captureMicrophone = false
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("panto-window-\(UUID().uuidString).mov")
-        let output = try CaptureOutput(url: url, configuration: config)
+        let output = try CaptureOutput(url: url, configuration: config, filter: filter)
         let stream = SCStream(filter: filter, configuration: config, delegate: output)
         try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: output.queue)
         try await stream.startCapture()
@@ -517,6 +587,21 @@ extension SelfTest {
         let size = try await video.load(.naturalSize)
         try check(Int(size.width) == config.width && Int(size.height) == config.height, "stream size")
         try check(try await asset.loadTracks(withMediaType: .audio).isEmpty, "unexpected audio")
+        let reader = try AVAssetReader(asset: asset)
+        let pixels = AVAssetReaderTrackOutput(track: video, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        reader.add(pixels)
+        guard reader.startReading() else { throw RendererError.noVideoTrack }
+        var blueAt: Double?
+        while let sample = pixels.copyNextSampleBuffer(), let buffer = sample.imageBuffer {
+            CVPixelBufferLockBaseAddress(buffer, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            guard let base = CVPixelBufferGetBaseAddress(buffer) else { throw RendererError.noVideoTrack }
+            let color = base.advanced(by: CVPixelBufferGetBytesPerRow(buffer) * 20 + 80).assumingMemoryBound(to: UInt8.self)
+            try check(color[0] > color[2], "paused red frame in movie")
+            if blueAt == nil && Int(color[1]) - Int(color[2]) > 40 { blueAt = sample.presentationTimeStamp.seconds }
+        }
+        try check(reader.status == .completed && (0.25...0.72).contains(blueAt ?? -1), "stale frame after pause, blue at \(blueAt ?? -1)")
+        print("• first refreshed frame at \(blueAt ?? -1)s")
         print("OK • \(duration)s • \(url.path)")
     }
 }
@@ -595,6 +680,8 @@ extension SelfTest {
         model.undo()
         try check(model.cuts.length == 3, "undo cut")
         model.redo()
+        model.plan.motionProfile = .snappy
+        model.plan.ducking = true
         model.plan.inset = 0.07
         model.plan.corner = 0.05
         model.plan.background = .ocean

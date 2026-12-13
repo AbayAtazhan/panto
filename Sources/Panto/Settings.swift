@@ -55,6 +55,7 @@ final class AppSettings: ObservableObject {
         didSet { save() }
     }
 
+    @Published var gain = 1.0 { didSet { save() } }
     @Published var editable = true { didSet { save() } }
     @Published var countdownEnabled = true { didSet { save() } }
     @Published var clean = true { didSet { save() } }
@@ -74,6 +75,7 @@ final class AppSettings: ObservableObject {
             microphone = stored.microphone ?? true
             controls = (stored.useNotch ?? false) ? .notch : (stored.showHUD ? .floating : .menu)
             selectedDisplayID = stored.displayID
+            gain = min(2, max(0.1, stored.gain ?? 1))
             editable = stored.editable ?? true
             countdownEnabled = stored.countdownEnabled ?? true
             clean = stored.clean ?? true
@@ -105,6 +107,7 @@ final class AppSettings: ObservableObject {
         var useNotch: Bool?
         var displayID: CGDirectDisplayID?
         var editable: Bool?
+        var gain: Double?
         var countdownEnabled: Bool?
         var clean: Bool?
         var details: Bool?
@@ -122,7 +125,7 @@ final class AppSettings: ObservableObject {
             showHUD: controls == .floating,
             useNotch: controls == .notch,
             displayID: selectedDisplayID,
-            editable: editable, countdownEnabled: countdownEnabled, clean: clean, details: details
+            editable: editable, gain: gain, countdownEnabled: countdownEnabled, clean: clean, details: details
         )
         if let data = try? JSONEncoder().encode(stored) {
             defaults.set(data, forKey: key)

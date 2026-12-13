@@ -175,3 +175,14 @@
 
 "Remove from Recents" = "从最近项目中移除";
 "Audio track" = "音轨";
+"Motion" = "运动效果";
+"Off" = "关闭";
+"Natural" = "自然";
+"Snappy" = "灵敏";
+"Mic gain" = "麦克风增益";
+"Lower Mac audio during speech" = "说话时降低系统音量";
+"Use track 2 as narration and reduce track 1 while speaking." = "将第 2 条音轨用作旁白，说话时降低第 1 条音轨的音量。";
+"All displays" = "所有显示器";
+"One file per display. Preview, audio and camera use the selected display." = "每个显示器各存一个文件。预览、音频和摄像头仅用于所选显示器。";
+"Other displays are in Projects." = "其他显示器的录制保存在「项目」中。";
+"Recording interrupted. Open Projects to check saved video fragments. The end may be missing." = "录制意外中断。请在「项目」中查看已保存的片段，末尾部分可能缺失。";

@@ -3,7 +3,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP="$ROOT/build/Panto.app"
+OUT="$ROOT/build"
+if [ "${PANTO_DISTRIBUTION:-0}" = "1" ]; then OUT="$ROOT/build/distribution"; fi
+mkdir -p "$OUT"
+APP="$OUT/Panto.app"
 BUILD="$ROOT/.build"
 if [ "${PANTO_UPDATES:-0}" = "1" ]; then
     : "${PANTO_UPDATE_KEY:?Set the public EdDSA update key}"
@@ -14,12 +17,24 @@ fi
 BIN="$BUILD/release/Panto"
 
 echo "▸ building release binary"
-swift build -c release --package-path "$ROOT" --scratch-path "$BUILD"
+if [ "${PANTO_UNIVERSAL:-0}" = "1" ]; then
+    for arch in x86_64 arm64; do
+        swift build -c release --package-path "$ROOT" --scratch-path "$BUILD" --triple "$arch-apple-macosx15.0"
+    done
+else
+    swift build -c release --package-path "$ROOT" --scratch-path "$BUILD"
+fi
 
 echo "▸ assembling bundle"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/Panto"
+if [ "${PANTO_UNIVERSAL:-0}" = "1" ]; then
+    lipo -create "$BUILD/arm64-apple-macosx/release/Panto" "$BUILD/x86_64-apple-macosx/release/Panto" -output "$APP/Contents/MacOS/Panto"
+    lipo "$APP/Contents/MacOS/Panto" -verify_arch arm64 x86_64
+else
+    cp "$BIN" "$APP/Contents/MacOS/Panto"
+fi
+cp "$ROOT/LICENSE" "$APP/Contents/Resources/Panto-LICENSE.txt"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp -R "$ROOT"/Resources/*.lproj "$APP/Contents/Resources/"
 
@@ -65,8 +80,10 @@ if [ "${PANTO_UPDATES:-0}" = "1" ]; then
     plutil -insert SURequireSignedFeed -bool YES "$PLIST"
     plutil -insert SUEnableAutomaticChecks -bool NO "$PLIST"
     mkdir -p "$APP/Contents/Frameworks"
+    cp "$BUILD/artifacts/sparkle/Sparkle/LICENSE" "$APP/Contents/Resources/Sparkle-LICENSE.txt"
     FRAMEWORK="$APP/Contents/Frameworks/Sparkle.framework"
     ditto "$BUILD/release/Sparkle.framework" "$FRAMEWORK"
+    if [ "${PANTO_UNIVERSAL:-0}" = "1" ]; then lipo "$FRAMEWORK/Sparkle" -verify_arch arm64 x86_64; fi
     for component in "$FRAMEWORK"/Versions/B/XPCServices/*.xpc "$FRAMEWORK"/Versions/B/Autoupdate "$FRAMEWORK"/Versions/B/Updater.app "$FRAMEWORK"; do
         codesign "${OPTIONS[@]}" "$component"
     done
@@ -78,5 +95,5 @@ codesign "${OPTIONS[@]}" "$APP"
 echo "  identity: $SIGN_ID"
 
 # Never reset the user's privacy permissions during a build.
-codesign --verify --strict "$APP"
+codesign --verify --deep --strict "$APP"
 echo "▸ done: $APP"

@@ -71,6 +71,17 @@ struct Caption: Equatable, Codable {
     var text: String
 }
 
+enum MotionProfile: String, Codable, CaseIterable {
+    case off = "Off", natural = "Natural", snappy = "Snappy"
+    var blend: Double {
+        switch self {
+        case .off: return 1
+        case .natural: return 1 - exp(-1.0 / 6)
+        case .snappy: return 1 - exp(-1.0 / 2.4)
+        }
+    }
+}
+
 struct EditPlan: Codable, Equatable {
     var shots: [ZoomShot]
     var zoom: Double
@@ -83,6 +94,9 @@ struct EditPlan: Codable, Equatable {
     var pointer = PointerStyle.dark
     var pointerSize = 1.3
     var smoothing = true
+    // Optional fields allow projects saved by the preview build to reopen.
+    var motionProfile: MotionProfile?
+    var ducking: Bool?
     var autoHide = true
     var ripple = true
     var cameraVisible = true

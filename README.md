@@ -9,19 +9,17 @@ Panto records your screen, turns clicks and shortcuts into smooth zooms, and let
 
 <p align="center"><img src="docs/demo.gif" width="760" alt="Synthetic demo of two automatic zooms"></p>
 
-## Build Panto 0.7.0
+## Download Panto 0.7.0
 
-[Source ZIP](https://github.com/AbayAtazhan/panto/archive/refs/heads/main.zip) · [Published builds](https://github.com/AbayAtazhan/panto/releases/latest) · [Changes](CHANGELOG.md)
+**[Download DMG](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/Panto.dmg)** · [ZIP archive](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/Panto.zip) · [Checksums](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/SHA256SUMS.txt) · [Release notes](https://github.com/AbayAtazhan/panto/releases/tag/v0.7.0)
 
-Version **0.7.0** is on `main`. For this exact version, use Swift 6 and Xcode Command Line Tools to build from source. Check the version on the release page before downloading a prebuilt app.
+For **Apple Silicon and Intel Macs running macOS 15 or later**. Open the DMG and drag Panto into Applications. This build is ad-hoc signed and **has not been notarized by Apple**. If macOS blocks it, build from the tagged source with Swift 6 and Xcode Command Line Tools.
 
 ```sh
-git clone https://github.com/AbayAtazhan/panto.git
+git clone --branch v0.7.0 --depth 1 https://github.com/AbayAtazhan/panto.git
 cd panto
 make run
 ```
-
-To create a disk image, run `make dmg` and open `build/Panto-0.7.0.dmg`. Drag Panto into Applications. Local builds use a development or ad-hoc signature and have no Apple notarization.
 
 ## Record a demo
 
@@ -32,8 +30,11 @@ To create a disk image, run `make dmg` and open `build/Panto-0.7.0.dmg`. Drag Pa
 3. Press ⌘R in the recorder. Grant screen recording access when prompted and reopen Panto if requested. Cancel during the three-second countdown, or turn it off in settings.
 4. Pause, resume, add a zoom or stop from the menu bar or floating controls. The notch option falls back to a floating bar on displays without a notch.
 
+With multiple displays connected, select **All displays** to save a separate movie per display. The selected display gets the microphone, system audio and camera. The other recordings appear in Projects.
+
 ## Edit and export
 
+- Choose Off, Natural or Snappy motion in the editor. Set microphone gain before recording. When a project has two audio tracks, you can lower the first track automatically while the second contains narration.
 - Click a point in the video to place a zoom. Drag its block to move it. Select a block to set its strength and duration. Use ⌘Z and ⇧⌘Z to undo and redo edits.
 - Magnify the timeline to work on short sections. In **Trim**, remove the beginning or end, or set a cut start and remove up to the playhead. The original stays intact.
 - Set the background, margins, corner radius and shadow. Change the cursor style, smooth motion, hide it while idle and toggle click rings. Resize or hide a recorded camera overlay.
@@ -51,11 +52,11 @@ To create a disk image, run `make dmg` and open `build/Panto-0.7.0.dmg`. Drag Pa
 
 ## Reopen your work
 
-**Projects** lists up to 15 recent videos. Use ⌘O to open a local MOV or MP4. Panto autosaves edits and tries to reopen the last editor project after an unexpected exit. An interrupted recording may be incomplete.
+**Projects** lists up to 15 recent videos. Use ⌘O to open a local MOV or MP4. Panto autosaves edits and tries to reopen the last editor project after an unexpected exit. If capture stops unexpectedly, check Projects for the last saved fragments. The last seconds, zooms, cursor data and camera alignment may be missing.
 
 Recordings live in `~/Movies/Panto/`. Keep the original and any matching `.camera.mov` together at their original paths. With **Editable cursor** enabled, the raw movie omits the pointer. Its motion and your edits are stored in `~/Library/Application Support/Panto/Projects/`. Back up both locations. Removing an item from Recents only clears the shortcut.
 
-Recording, editing and export work offline. Update checks are optional and disabled by default.
+Recording, editing and export work offline. The downloadable app uses a signed Sparkle feed for updates. The standard source build checks GitHub Releases. Automatic checks start disabled.
 
 ## Keyboard shortcuts
 

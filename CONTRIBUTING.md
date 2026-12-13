@@ -1,7 +1,6 @@
 # Contributing to Panto
 
-Thanks for wanting to help. Panto is small on purpose: one Swift package, no third-party
-dependencies, no Electron.
+Thanks for wanting to help. Panto is small on purpose: one Swift package with Apple frameworks by default. Release builds opt into Sparkle.
 
 ## Requirements
 
@@ -41,7 +40,7 @@ page, applies the zoom plan, and writes frames to a temp directory so you can lo
 ## Pull requests
 
 - One thing per PR. If it touches recording and UI, split it.
-- Keep the Swift language mode at 5 and keep the package dependency-free.
+- Keep the Swift language mode at 5 and keep the default build dependency-free.
 - Run `make selftest` and `swift build -c release` before pushing.
 - Add a line to `CHANGELOG.md` under “Unreleased”.
 - Screenshots or a short clip for anything visual.
@@ -59,9 +58,8 @@ The handler was installed before NSApplication had an event target…
 
 ## Good first issues
 
-- Cursor smoothing presets
-- Per-shot zoom strength
-- Microphone gain / ducking
+- Hardware testing with more than one display
+- Keyboard navigation and accessibility checks
 - README translations (`README.zh-CN.md`, `README.ru.md`)
 - `swift-format` config + CI check
 

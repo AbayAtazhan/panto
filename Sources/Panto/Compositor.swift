@@ -24,7 +24,7 @@ struct CameraPath {
         let sorted = plan.shots.sorted { $0.start < $1.start }
         var active: [ZoomShot] = []
         var index = 0, frame = 0
-        var camera = ZoomCamera()
+        var camera = ZoomCamera(profile: plan.motionProfile ?? .natural)
         var previous = CGAffineTransform.identity
         let fade = 0.32
         while Double(frame) / 60 < duration {
@@ -59,9 +59,10 @@ struct PointerPath {
     let samples: [PointerSample]
     let clicks: [PointerSample]
 
-    init(_ points: [PointerSample], smooth: Bool) {
+    init(_ points: [PointerSample], smooth: Bool, profile: MotionProfile = .natural) {
         clicks = points.filter(\.click)
-        guard smooth else { samples = points; return }
+        guard smooth, profile != .off else { samples = points; return }
+        let window = profile == .snappy ? 0.048 : 0.095
         // Use a symmetric time window so smoothing does not introduce lag.
         samples = points.enumerated().map { index, sample in
             guard sample.visible, !sample.click else { return sample }
@@ -69,8 +70,8 @@ struct PointerPath {
             for j in max(0, index - 3)...min(points.count - 1, index + 3) where j != index {
                 let neighbor = points[j]
                 let distance = abs(neighbor.t - sample.t)
-                guard neighbor.visible, distance < 0.095 else { continue }
-                let weight = (1 - distance / 0.095) * (neighbor.click ? 4 : 1)
+                guard neighbor.visible, distance < window else { continue }
+                let weight = (1 - distance / window) * (neighbor.click ? 4 : 1)
                 x += weight * neighbor.x
                 y += weight * neighbor.y
                 sum += weight
@@ -139,7 +140,7 @@ final class SceneInstruction: NSObject, AVVideoCompositionInstructionProtocol, @
         let padding = min(canvas.width, canvas.height) * plan.inset
         content = AVMakeRect(aspectRatio: bounds.size, insideRect: canvas.insetBy(dx: padding, dy: padding))
         camera = try CameraPath(plan: plan, duration: duration, size: bounds.size)
-        pointer = PointerPath(metadata.path, smooth: plan.smoothing)
+        pointer = PointerPath(metadata.path, smooth: plan.smoothing, profile: plan.motionProfile ?? .natural)
         arrow = Self.symbol(style: plan.pointer)
         ring = Self.symbol(style: nil)
         let colors: (CIColor, CIColor)

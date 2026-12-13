@@ -14,7 +14,7 @@ The first complete video frame sets the origin. `CaptureClock` removes paused in
 
 `ProjectStore` hashes the resolved source path for the project filename. It checks size and modification time before restoring edits. The JSON document holds the source URL, playhead, cuts, zooms, framing and captions. A separate binary property list stores pointer samples and camera metadata. These files are local and unencrypted. Moving the source breaks the association.
 
-`EditorModel` keeps up to 64 undo checkpoints, debounces saves by 350 ms and flushes when closing. An active-project path allows one recovery attempt after an unexpected exit from the editor. This covers saved edits to finished media. In-progress writer sessions are outside this recovery mechanism.
+`EditorModel` keeps up to 64 undo checkpoints, debounces saves by 350 ms and flushes when closing. An active-project path allows one recovery attempt after an unexpected exit from the editor. This covers saved edits to finished media. Recording paths use a separate unfinished-recording list. On relaunch, existing files return to Recents. Movie fragments target two-second intervals. Recovery depends on completed fragments and keyframes. Live pointer data and camera alignment are only saved when recording finishes.
 
 `Captioning` extracts up to 48 seconds of the chosen audio track per temporary M4A, requests on-device recognition and maps phrases back to source timestamps. Each temporary file is removed when its chunk finishes.
 
@@ -41,8 +41,14 @@ The stress check exercises timestamps, writer throughput and long timelines. Har
 
 `make app` packages the executable, localized resources and icon, using a local Panto Dev certificate when available and an ad-hoc signature otherwise. The build preserves existing privacy settings. `make dmg` verifies the staged app before creating the drag-to-Applications image.
 
-The standard updater checks the public GitHub Releases API on request. Automatic checks are opt-in and limited to once a day after a successful check. The user can open the release page.
+The source build’s standard updater checks the public GitHub Releases API on request. Automatic checks are opt-in and limited to once a day after a successful check. The user can open the release page.
 
 For a distribution build, set `PANTO_UPDATES=1`, `PANTO_FEED_URL` to the HTTPS appcast and `PANTO_UPDATE_KEY` to its public EdDSA key before building. The optional manifest uses Sparkle 2.10.1 and a separate build directory. Keep private signing keys outside the repository. Configure and test signed appcasts and archives following the [Sparkle documentation](https://sparkle-project.org/documentation/) before enabling a feed for users.
 
 `scripts/notarize.sh` is an explicit online release operation. It needs a Developer ID Application identity in `PANTO_SIGN_ID` and an existing notarytool keychain profile in `PANTO_NOTARY_PROFILE`. The script submits the zipped app and signed DMG to Apple, staples tickets and verifies them. It does not publish the release or appcast.
+
+## Distribution build for 0.7.0
+
+The downloadable build uses a signed feed served from the latest GitHub release. The signing account is `app.panto.recorder` in the release maintainer’s login Keychain. The signing key must remain available for future releases. Never commit the private key. Use `scripts/package_release.sh` on the signing Mac to build both architectures, verify the ZIP signature, sign the appcast and produce checksums under `build/distribution/v<version>/`. Increase both version and build number on subsequent releases. Verify the archived app before publishing all four assets together. A public updater signature and Apple notarization are separate. The 0.7.0 release is ad-hoc signed without Apple notarization.
+
+`RecordingGroup` starts one stream per chosen display. Pause and stop use shared host times. Camera and audio are attached once to the primary stream. Independent first video frames mean the files can start at slightly different times. The microphone gain stage copies PCM before scaling and clipping. Optional ducking analyzes the second audio track locally and writes gain ramps to the first track on the edited timeline.

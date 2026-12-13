@@ -102,7 +102,8 @@ extension ZoomMath {
 
 struct ZoomCamera {
     private var center = CGPoint(x: 0.5, y: 0.5)
-    private let smoothing = 1 - exp(-1.0 / 6.0)
+    private let smoothing: Double
+    init(profile: MotionProfile = .natural) { smoothing = profile.blend }
 
     mutating func advance(scale: Double, x: Double, y: Double, size: CGSize) -> CGAffineTransform {
         guard scale > 1 else {

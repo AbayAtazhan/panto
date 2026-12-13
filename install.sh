@@ -1,34 +1,46 @@
 #!/bin/bash
-# Panto one-line installer.
-#
-#   curl -fsSL https://raw.githubusercontent.com/AbayAtazhan/panto/main/install.sh | bash
-#
-# Downloads the latest release DMG, installs it into /Applications, clears the
-# quarantine flag (Panto is not notarized yet) and opens it.
+# Install a checked Panto release. Leave verification and recording data intact.
 set -euo pipefail
-
-REPO="${PANTO_REPO:-AbayAtazhan/panto}"
-URL="https://github.com/${REPO}/releases/latest/download/Panto.dmg"
-TMP="$(mktemp -d)"
-MOUNT="$TMP/mnt"
-
+version=0.7.0
+digest=4e01cbcb7abcdfb5a3321b65afc03589b20b90f6eaf46a1a562666854a5e773c
+url="https://github.com/AbayAtazhan/panto/releases/download/v$version/Panto.dmg"
+dest=/Applications/Panto.app
+if pgrep -x Panto >/dev/null; then echo "Quit Panto before installing an update."; exit 1; fi
+tmp=$(mktemp -d)
+stage=""
+backup=""
 cleanup() {
-    hdiutil detach "$MOUNT" -quiet 2>/dev/null || true
-    rm -rf "$TMP"
+    hdiutil detach "$tmp/mount" -quiet 2>/dev/null || true
+    if [ -n "$backup" ] && [ -d "$backup" ] && [ ! -e "$dest" ]; then
+        mv "$backup" "$dest" || echo "Previous copy is at $backup"
+    fi
+    if [ -n "$stage" ]; then rmdir "$stage" 2>/dev/null || true; fi
+    rm -rf "$tmp"
 }
 trap cleanup EXIT
-
-echo "▸ downloading $URL"
-curl -fL --progress-bar "$URL" -o "$TMP/Panto.dmg"
-
-echo "▸ mounting"
-mkdir -p "$MOUNT"
-hdiutil attach "$TMP/Panto.dmg" -nobrowse -quiet -mountpoint "$MOUNT"
-
-echo "▸ installing to /Applications"
-rm -rf "/Applications/Panto.app"
-cp -R "$MOUNT/Panto.app" "/Applications/Panto.app"
-xattr -dr com.apple.quarantine "/Applications/Panto.app" 2>/dev/null || true
-
-echo "▸ done. Panto needs Screen Recording + Microphone permissions on first launch."
-open "/Applications/Panto.app"
+curl --proto '=https' --proto-redir '=https' --fail --location --show-error --progress-bar "$url" -o "$tmp/Panto.dmg"
+printf '%s  %s\n' "$digest" "$tmp/Panto.dmg" | shasum -a 256 -c -
+mkdir "$tmp/mount"
+hdiutil attach "$tmp/Panto.dmg" -readonly -nobrowse -mountpoint "$tmp/mount" -quiet
+stage=$(mktemp -d /Applications/.panto-stage.XXXXXX)
+ditto "$tmp/mount/Panto.app" "$stage/Panto.app"
+codesign --verify --strict --deep "$stage/Panto.app"
+plist="$stage/Panto.app/Contents/Info.plist"
+[ "$(plutil -extract CFBundleIdentifier raw "$plist")" = "app.panto.recorder" ]
+[ "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$version" ]
+if [ -L "$dest" ]; then echo "Refusing to replace a symbolic link."; exit 1; fi
+if [ -e "$dest" ]; then
+    [ "$(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist")" = "app.panto.recorder" ]
+    backup="$stage/previous.app"
+    mv "$dest" "$backup"
+fi
+mv "$stage/Panto.app" "$dest"
+if ! open "$dest"; then
+    mv "$dest" "$stage/Panto.app"
+    echo "macOS could not open Panto. The installer will restore any previous copy."
+    exit 1
+fi
+if [ -n "$backup" ]; then
+    echo "Previous copy kept at $backup"
+fi
+echo "Panto $version installed. Recordings and privacy settings were preserved."

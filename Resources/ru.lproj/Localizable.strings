@@ -175,3 +175,14 @@
 
 "Remove from Recents" = "Убрать из недавних";
 "Audio track" = "Аудиодорожка";
+"Motion" = "Движение";
+"Off" = "Выкл.";
+"Natural" = "Плавно";
+"Snappy" = "Быстро";
+"Mic gain" = "Усиление микрофона";
+"Lower Mac audio during speech" = "Приглушать звук Mac под голос";
+"Use track 2 as narration and reduce track 1 while speaking." = "Приглушать первую дорожку, когда на второй слышен голос.";
+"All displays" = "Все дисплеи";
+"One file per display. Preview, audio and camera use the selected display." = "Каждый дисплей записывается отдельно. Просмотр, звук и камера — у выбранного дисплея.";
+"Other displays are in Projects." = "Другие дисплеи сохранены в разделе «Проекты».";
+"Recording interrupted. Open Projects to check saved video fragments. The end may be missing." = "Запись прервалась. Сохранённые фрагменты доступны в разделе «Проекты». Конец видео мог не сохраниться.";
