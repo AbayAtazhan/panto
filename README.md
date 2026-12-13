@@ -1,18 +1,31 @@
-# Panto
+<p align="center"><img src="press/icon.png" width="96" alt="Panto"></p>
+<h1 align="center">Panto</h1>
+<p align="center"><strong>Record a Mac demo. Let the camera follow your clicks.</strong></p>
+<p align="center">0.7.0 · macOS 15+ · Swift · MIT</p>
 
-A native screen recorder and video editor for macOS 15+. Turn clicks or a shortcut into smooth zooms, adjust the result on a timeline, and export an MP4. Free under the MIT license, with no account, subscription or watermark.
+English · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
-[Русский](README.ru.md) · [简体中文](README.zh-CN.md) · [Published releases](../../releases/latest)
+Panto records your screen, turns clicks and shortcuts into smooth zooms, and lets you fine-tune each move before you export. The native Mac app works offline, with no account, subscription or watermark.
 
-<img src="docs/screenshot.png" width="582" alt="Panto recording controls">
+<p align="center"><img src="docs/demo.gif" width="760" alt="Synthetic demo of two automatic zooms"></p>
 
-## Try the 0.7.0 preview
+## Build Panto 0.7.0
 
-This README describes the development build. Published releases may have fewer features. To install from a trusted DMG, open the image and drag Panto into Applications. Local builds have a development or ad-hoc signature. If macOS cannot verify a download, build from source or use a notarized release when available.
+[Source ZIP](https://github.com/AbayAtazhan/panto/archive/refs/heads/main.zip) · [Published builds](https://github.com/AbayAtazhan/panto/releases/latest) · [Changes](CHANGELOG.md)
 
-With Swift 6 and the Xcode Command Line Tools, run `make run` from the repository. Use `make dmg` to create a disk image in `build/`. The default build uses Apple frameworks only.
+Version **0.7.0** is on `main`. For this exact version, use Swift 6 and Xcode Command Line Tools to build from source. Check the version on the release page before downloading a prebuilt app.
+
+```sh
+git clone https://github.com/AbayAtazhan/panto.git
+cd panto
+make run
+```
+
+To create a disk image, run `make dmg` and open `build/Panto-0.7.0.dmg`. Drag Panto into Applications. Local builds use a development or ad-hoc signature and have no Apple notarization.
 
 ## Record a demo
+
+<p align="center"><img src="docs/screenshot.png" width="582" alt="Recording controls"></p>
 
 1. Choose a display, window, application or rectangular area. Use the eye button to preview the selected source. Clean desktop tries to exclude Finder desktop icons and Notification Center on display and area captures. Check the preview before recording sensitive material.
 2. Select system audio, microphone and camera as needed. Choose clicks, a global shortcut (default ⌥⌘Z), or both. The settings button collapses the extra controls.
@@ -25,9 +38,16 @@ With Swift 6 and the Xcode Command Line Tools, run `make run` from the repositor
 - Magnify the timeline to work on short sections. In **Trim**, remove the beginning or end, or set a cut start and remove up to the playhead. The original stays intact.
 - Set the background, margins, corner radius and shadow. Change the cursor style, smooth motion, hide it while idle and toggle click rings. Resize or hide a recorded camera overlay.
 - Generate editable captions from an audio track in English, Russian or Mandarin Chinese when macOS supports local recognition for the language. With two audio tracks Panto initially selects track 2, usually the microphone.
-- Choose **Preview** to review the finished composition. Export in the original dimensions, 1920 × 1080 (Bilibili), 1080 × 1920 (Douyin), 1080 × 1440 (Xiaohongshu) or 1080 × 1080. The picture fits inside the canvas. Export mixes the audio tracks and creates a new MP4 alongside the source.
+- Choose **Preview** to review the finished composition. Keep the original size or select a preset. The picture fits inside the canvas. Export mixes the audio tracks and creates a new MP4 alongside the source.
 
-![Synthetic zoom demonstration](docs/demo.gif)
+### Export sizes
+
+| Canvas | Pixels |
+| --- | --- |
+| Bilibili · 16∶9 | 1920 × 1080 |
+| Douyin · 9∶16 | 1080 × 1920 |
+| Xiaohongshu · 3∶4 | 1080 × 1440 |
+| Square · 1∶1 | 1080 × 1080 |
 
 ## Reopen your work
 
@@ -35,12 +55,20 @@ With Swift 6 and the Xcode Command Line Tools, run `make run` from the repositor
 
 Recordings live in `~/Movies/Panto/`. Keep the original and any matching `.camera.mov` together at their original paths. With **Editable cursor** enabled, the raw movie omits the pointer. Its motion and your edits are stored in `~/Library/Application Support/Panto/Projects/`. Back up both locations. Removing an item from Recents only clears the shortcut.
 
-Recording, editing and export work offline. Update checks are optional and disabled by default. See [privacy and reporting](SECURITY.md).
+Recording, editing and export work offline. Update checks are optional and disabled by default.
+
+## Keyboard shortcuts
+
+| Action | Keys |
+| --- | --- |
+| Start recording in the recorder window | <kbd>⌘R</kbd> |
+| Add a zoom while recording in shortcut mode | <kbd>⌥⌘Z</kbd> |
+| Open a MOV or MP4 | <kbd>⌘O</kbd> |
+| Save the current project | <kbd>⌘S</kbd> |
+| Undo / redo | <kbd>⌘Z / ⇧⌘Z</kbd> |
 
 ## Development
 
-- `make selftest` exercises recording, pause timing, audio, edits, autosave, preview and export with synthetic media.
-- `make stress` exercises accelerated one-hour and three-hour timelines.
-- `make test` runs XCTest with full Xcode.
+Run `make selftest` with synthetic footage or `make stress` for accelerated one-hour and three-hour timelines. The XCTest suite requires full Xcode and runs with `make test`.
 
-See [architecture and release steps](docs/architecture.md), [contributing](CONTRIBUTING.md) and [changelog](CHANGELOG.md).
+[Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Privacy](SECURITY.md) · [License](LICENSE)
