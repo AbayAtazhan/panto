@@ -639,13 +639,20 @@ extension SelfTest {
                 }
                 if i % (fps * 900) == 0 { print("  \(i / fps)s") }
             }
-            let points = (0..<(seconds * 30)).map { i in
-                PointerSample(t: Double(i) / 30, x: sin(Double(i) * 0.02) * 0.45 + 0.5, y: 0.5, click: i % 120 == 0)
+            let pointCount: Int = seconds * 30
+            var points: [PointerSample] = []
+            points.reserveCapacity(pointCount)
+            var shots: [ZoomShot] = []
+            for index in 0..<pointCount {
+                let t = Double(index) / 30.0
+                let x: Double = sin(Double(index) * 0.02) * 0.45 + 0.5
+                let clicked = index.isMultiple(of: 120)
+                points.append(PointerSample(t: t, x: x, y: 0.5, click: clicked))
+                if clicked { shots.append(ZoomShot(start: t, end: t + 1.5, x: x, y: 0.5)) }
             }
             let result = try await output.finish(at: Double(seconds), clicks: [], manual: [], path: points)
             let asset = AVURLAsset(url: url)
             try check(abs(try await asset.load(.duration).seconds - Double(seconds)) < 0.1, "long movie duration")
-            let shots = points.filter(\.click).map { ZoomShot(start: $0.t, end: $0.t + 1.5, x: $0.x, y: $0.y) }
             let movie = try await Renderer.prepare(input: url, plan: EditPlan(shots: shots, zoom: 2), metadata: result.metadata)
             let images = AVAssetImageGenerator(asset: movie.asset)
             images.videoComposition = movie.video
