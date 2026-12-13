@@ -1,174 +1,46 @@
 # Panto
 
-**Auto-zoom for your screen recordings.** Free, open source, native macOS.
-Every click — or every press of your own hotkey — becomes a camera move.
+A native screen recorder and video editor for macOS 15+. Turn clicks or a shortcut into smooth zooms, adjust the result on a timeline, and export an MP4. Free under the MIT license, with no account, subscription or watermark.
 
-![Panto demo](docs/demo.gif)
+[Русский](README.ru.md) · [简体中文](README.zh-CN.md) · [Published releases](../../releases/latest)
 
-<img src="docs/screenshot.png" width="420" alt="Panto window">
+<img src="docs/screenshot.png" width="582" alt="Panto recording controls">
 
-<p>
-<img alt="Release" src="https://img.shields.io/github/v/release/AbayAtazhan/panto">
-<img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-black">
-<img alt="Swift" src="https://img.shields.io/badge/Swift-6-orange">
-<img alt="MIT" src="https://img.shields.io/badge/license-MIT-blue">
-</p>
+## Try the 0.7.0 preview
 
-Screen Studio costs $89. Panto does the part people actually use — smooth zooms on the
-parts of the screen that matter — and gives you a timeline to fix anything the automation missed.
+This README describes the development build. Published releases may have fewer features. To install from a trusted DMG, open the image and drag Panto into Applications. Local builds have a development or ad-hoc signature. If macOS cannot verify a download, build from source or use a notarized release when available.
 
-## What it does
+With Swift 6 and the Xcode Command Line Tools, run `make run` from the repository. Use `make dmg` to create a disk image in `build/`. The default build uses Apple frameworks only.
 
-- **Records any display at native resolution** — no downscaling, no soft text. HEVC, ~0.12 bits
-  per pixel per frame (≈40 Mbps on a 14" MacBook Pro), 60 fps.
-- **Records system audio and your microphone** as separate tracks, mixed on export —
-  narrate the demo without losing the app's sound.
-- **Zooms three ways**: on clicks, on your own global hotkey (default `⌥⌘Z`), or both.
-- **Controls in the notch or a floating bar**: REC, the timer and a Zoom button. The panel
-  belongs to Panto, and Panto is excluded from the capture, so it never shows up in the video.
-- **Timeline editor**: drag zoom bars, click the preview to place a zoom exactly where you want,
-  delete shots, change the zoom strength, export again.
-- **Writes an H.264 mp4** next to the raw `.mov`. Nothing is uploaded anywhere.
+## Record a demo
 
-No account, no telemetry, no Electron, no subscription.
+1. Choose a display, window, application or rectangular area. Use the eye button to preview the selected source. Clean desktop tries to exclude Finder desktop icons and Notification Center on display and area captures. Check the preview before recording sensitive material.
+2. Select system audio, microphone and camera as needed. Choose clicks, a global shortcut (default ⌥⌘Z), or both. The settings button collapses the extra controls.
+3. Press ⌘R in the recorder. Grant screen recording access when prompted and reopen Panto if requested. Cancel during the three-second countdown, or turn it off in settings.
+4. Pause, resume, add a zoom or stop from the menu bar or floating controls. The notch option falls back to a floating bar on displays without a notch.
 
-Languages: [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
+## Edit and export
 
-## Install
+- Click a point in the video to place a zoom. Drag its block to move it. Select a block to set its strength and duration. Use ⌘Z and ⇧⌘Z to undo and redo edits.
+- Magnify the timeline to work on short sections. In **Trim**, remove the beginning or end, or set a cut start and remove up to the playhead. The original stays intact.
+- Set the background, margins, corner radius and shadow. Change the cursor style, smooth motion, hide it while idle and toggle click rings. Resize or hide a recorded camera overlay.
+- Generate editable captions from an audio track in English, Russian or Mandarin Chinese when macOS supports local recognition for the language. With two audio tracks Panto initially selects track 2, usually the microphone.
+- Choose **Preview** to review the finished composition. Export in the original dimensions, 1920 × 1080 (Bilibili), 1080 × 1920 (Douyin), 1080 × 1440 (Xiaohongshu) or 1080 × 1080. The picture fits inside the canvas. Export mixes the audio tracks and creates a new MP4 alongside the source.
 
-**Download** the latest `Panto.dmg` from [Releases](../../releases/latest) and drag it into
-Applications. Or let the installer handle everything:
+![Synthetic zoom demonstration](docs/demo.gif)
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/AbayAtazhan/panto/main/install.sh | bash
-```
+## Reopen your work
 
-Or with Homebrew:
+**Projects** lists up to 15 recent videos. Use ⌘O to open a local MOV or MP4. Panto autosaves edits and tries to reopen the last editor project after an unexpected exit. An interrupted recording may be incomplete.
 
-```sh
-brew trust AbayAtazhan/panto
-brew install --cask AbayAtazhan/panto/panto
-```
+Recordings live in `~/Movies/Panto/`. Keep the original and any matching `.camera.mov` together at their original paths. With **Editable cursor** enabled, the raw movie omits the pointer. Its motion and your edits are stored in `~/Library/Application Support/Panto/Projects/`. Back up both locations. Removing an item from Recents only clears the shortcut.
 
-Homebrew 7 asks you to trust third-party taps once; `brew trust` is that one-time step.
-
-Panto is not notarized yet, so macOS will refuse the first launch with *"Apple cannot check it
-for malicious software"*. The installer clears the quarantine flag; for a manual install run:
-
-```sh
-xattr -dr com.apple.quarantine /Applications/Panto.app
-```
-
-**From source** — Xcode Command Line Tools are enough, a full Xcode install is not required:
-
-```sh
-git clone https://github.com/AbayAtazhan/panto.git
-cd panto
-./scripts/make_app.sh
-open build/Panto.app
-```
-
-Grant **Screen Recording** in System Settings → Privacy & Security, then **quit and reopen**
-Panto (macOS only applies the permission on the next launch). The microphone asks separately on
-the first recording that has voiceover enabled. Accessibility is optional: with it Panto zooms on
-clicks; without it, clicks are ignored and you zoom with the hotkey / floating button.
-
-## Use
-
-1. Pick a display, pick how zooms are triggered (clicks, hotkey, both).
-2. Hit the red button. The window hides, the floating bar appears.
-3. Work. Press `⌥⌘Z` (or the **Zoom** button) whenever the camera should move.
-4. Stop. The editor opens with your zooms already on the timeline.
-5. Click the preview to add a zoom at the playhead, drag a bar to move it, **Export**.
-
-Files land in `~/Movies/Panto/` — the raw `.mov` is always kept.
-
-## How it works
-
-```
-ScreenCaptureKit ──► AVAssetWriter (HEVC .mov, native pixels)
-        │                └── audio stream ──► AAC 48 kHz
-        │
-        ├──► click timeline (CGEvent tap, or pointer-dwell fallback)
-        └──► manual zooms (Carbon hotkey / floating HUD)
-                     │
-                     ▼
-        Timeline editor (drag, add, delete)
-                     │
-                     ▼
-        AVMutableVideoComposition: per-frame affine camera
-        (scale from the shots, center clamped to the frame,
-         pan smoothed with an exponential filter)
-                     │
-                     ▼
-              AVAssetExportSession ──► .mp4
-```
-
-The zoom is baked in **after** recording, not live. That is what makes the camera smooth,
-keeps it inside the frame, and lets you edit every move before exporting.
-
-## Roadmap
-
-- [ ] Cursor smoothing and click highlight styles
-- [ ] Manual zoom strength per shot
-- [ ] Record multiple displays at once
-- [ ] Signed and notarized builds (Developer ID)
-- [ ] Global "pause recording" hotkey
-
-## Known limits
-
-- macOS 15+ only (ScreenCaptureKit).
-- Records one display at a time.
-- The notch panel is drawn under the housing, not inside the physical cutout (macOS does not
-  allow that); on Macs without a notch the floating bar is used instead.
-- Release builds are ad-hoc signed until the project has a Developer ID. First launch:
-  right-click → Open, or `xattr -dr com.apple.quarantine /Applications/Panto.app`.
-- The camera follows clicks/hotkeys; it does not understand what is on screen.
-
-## Troubleshooting
-
-**"I allowed Screen Recording, but Panto still says it is off."**
-
-Local builds are ad-hoc signed. macOS stores the Screen Recording grant against the binary's
-**code hash**, and every rebuild produces a new hash — so the grant ends up attached to a binary
-that no longer exists. The System Settings toggle may still look enabled while capture is denied
-(the system log says `Failed to match existing code requirement ... kTCCServiceScreenCapture`).
-
-Panto detects this: `make_app.sh` clears the stale entry when the hash changes, and the app shows
-a **Fix** button. To recover:
-
-1. Press Record → the system asks again → **Open System Settings** → enable Panto.
-2. Quit Panto and open it again (macOS applies the grant on the next launch).
-3. Still stuck? Run `./scripts/reset_permissions.sh`, then repeat.
-
-System audio is covered by the same permission (macOS calls it "Screen & System Audio Recording").
-For a grant that survives rebuilds, run `./scripts/setup_signing.sh` once (it creates and trusts a
-local "Panto Dev" certificate, macOS asks for your password once). After that `make_app.sh` signs
-every build with it automatically, the designated requirement stays
-`identifier "app.panto.recorder" and certificate leaf = H"…"`, and the permission stops resetting.
+Recording, editing and export work offline. Update checks are optional and disabled by default. See [privacy and reporting](SECURITY.md).
 
 ## Development
 
-```sh
-swift build -c release                # build the binary
-./scripts/make_app.sh                 # build Panto.app + icon + ad-hoc signature
-./.build/release/Panto --selftest     # synthetic recording → zoom → PNG frames
-```
+- `make selftest` exercises recording, pause timing, audio, edits, autosave, preview and export with synthetic media.
+- `make stress` exercises accelerated one-hour and three-hour timelines.
+- `make test` runs XCTest with full Xcode.
 
-`--selftest` renders a fake landing page, applies the camera move and dumps frames — the fastest
-way to check a change to the zoom math without recording anything or granting permissions.
-
-## Contributing
-
-Bug reports, pull requests and README translations are welcome — see
-[CONTRIBUTING.md](CONTRIBUTING.md). Good first issues are labelled in the tracker,
-security reports go through [SECURITY.md](SECURITY.md).
-
-## Architecture
-
-The capture → timeline → camera → export pipeline, the TCC/signing story and the release
-tooling are documented in [docs/architecture.md](docs/architecture.md).
-
-## License
-
-MIT. Do whatever you want, just keep the copyright notice.
+See [architecture and release steps](docs/architecture.md), [contributing](CONTRIBUTING.md) and [changelog](CHANGELOG.md).

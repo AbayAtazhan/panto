@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "开启摄像头后，Panto 会单独录制摄像头画面。";
+"NSMicrophoneUsageDescription" = "Panto 使用麦克风录制独立的旁白音轨。";
+"NSSpeechRecognitionUsageDescription" = "Panto 在本机识别所选音轨中的语音并生成字幕。";

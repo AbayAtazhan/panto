@@ -15,14 +15,6 @@ enum TriggerMode: String, CaseIterable, Identifiable {
         case .both: return "Both"
         }
     }
-
-    var detail: String {
-        switch self {
-        case .clicks: return "Zoom wherever you click."
-        case .hotkey: return "Zoom only when you press the hotkey."
-        case .both: return "Clicks and the hotkey both zoom."
-        }
-    }
 }
 
 struct HotKeyCombo: Equatable {
@@ -36,7 +28,7 @@ struct HotKeyCombo: Equatable {
         label: "⌥⌘Z"
     )
 
-    var carbonModifiers: UInt32 { modifiers }
+    var isValid: Bool { modifiers & UInt32(cmdKey | optionKey | controlKey) != 0 }
 }
 
 final class AppSettings: ObservableObject {
@@ -55,31 +47,38 @@ final class AppSettings: ObservableObject {
     @Published var microphone: Bool {
         didSet { save() }
     }
-    @Published var showHUD: Bool {
-        didSet { save() }
-    }
-    @Published var useNotch: Bool {
+    enum Controls: String { case notch, floating, menu }
+    @Published var controls: Controls {
         didSet { save() }
     }
     @Published var selectedDisplayID: CGDirectDisplayID? {
         didSet { save() }
     }
 
-    private let defaults = UserDefaults.standard
+    @Published var editable = true { didSet { save() } }
+    @Published var countdownEnabled = true { didSet { save() } }
+    @Published var clean = true { didSet { save() } }
+    @Published var details = true { didSet { save() } }
+
+    private let defaults: UserDefaults
     private let key = "panto.settings.v2"
 
-    init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         if let data = defaults.data(forKey: key),
            let stored = try? JSONDecoder().decode(Stored.self, from: data) {
             trigger = TriggerMode(rawValue: stored.trigger) ?? .both
             hotKey = HotKeyCombo(keyCode: stored.keyCode, modifiers: stored.modifiers, label: stored.label)
-            zoom = stored.zoom
+            zoom = min(3, max(1.3, stored.zoom))
             systemAudio = stored.systemAudio
             microphone = stored.microphone ?? true
-            showHUD = stored.showHUD
-            useNotch = stored.useNotch ?? true
+            controls = (stored.useNotch ?? false) ? .notch : (stored.showHUD ? .floating : .menu)
             selectedDisplayID = stored.displayID
-            if hotKey.modifiers == 0 {
+            editable = stored.editable ?? true
+            countdownEnabled = stored.countdownEnabled ?? true
+            clean = stored.clean ?? true
+            details = stored.details ?? true
+            if !hotKey.isValid {
                 hotKey = .fallback
                 save()
             }
@@ -89,8 +88,7 @@ final class AppSettings: ObservableObject {
             zoom = 2.0
             systemAudio = true
             microphone = true
-            showHUD = true
-            useNotch = true
+            controls = .notch
             selectedDisplayID = nil
         }
     }
@@ -106,6 +104,10 @@ final class AppSettings: ObservableObject {
         var showHUD: Bool
         var useNotch: Bool?
         var displayID: CGDirectDisplayID?
+        var editable: Bool?
+        var countdownEnabled: Bool?
+        var clean: Bool?
+        var details: Bool?
     }
 
     private func save() {
@@ -117,9 +119,10 @@ final class AppSettings: ObservableObject {
             zoom: zoom,
             systemAudio: systemAudio,
             microphone: microphone,
-            showHUD: showHUD,
-            useNotch: useNotch,
-            displayID: selectedDisplayID
+            showHUD: controls == .floating,
+            useNotch: controls == .notch,
+            displayID: selectedDisplayID,
+            editable: editable, countdownEnabled: countdownEnabled, clean: clean, details: details
         )
         if let data = try? JSONEncoder().encode(stored) {
             defaults.set(data, forKey: key)

@@ -39,11 +39,11 @@ final class NotchHUDController {
         notchFrame = notch
 
         let stripSize = NSSize(width: notch.width, height: 24)
-        let strip = makePanel(size: stripSize, root: NotchStripView(startedAt: startedAt))
+        let strip = makePanel(size: stripSize, root: NotchStripView(counter: counter, startedAt: startedAt))
         strip.setFrameOrigin(NSPoint(x: notch.midX - stripSize.width / 2, y: notch.minY - stripSize.height))
         strip.orderFrontRegardless()
 
-        let expandedSize = NSSize(width: 304, height: 88)
+        let expandedSize = NSSize(width: 362, height: 88)
         let expanded = makePanel(
             size: expandedSize,
             root: NotchExpandedView(
@@ -99,7 +99,7 @@ final class NotchHUDController {
     }
 
     private func showExpanded() {
-        guard let expanded else { return }
+        guard let expanded, !expanded.isVisible || hiding else { return }
         hiding = false
         if !expanded.isVisible {
             expanded.alphaValue = 0
@@ -153,15 +153,16 @@ final class NotchHUDController {
 }
 
 struct NotchStripView: View {
+    @ObservedObject var counter: ZoomCounter
     let startedAt: Date
 
     var body: some View {
         ZStack {
             NotchShape(radius: 12).fill(Color.black)
             HStack(spacing: 5) {
-                Circle().fill(Color.red).frame(width: 6, height: 6)
+                Circle().fill(counter.paused == nil ? Color.red : .orange).frame(width: 6, height: 6)
                 SwiftUI.TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                    Text(NotchTimecode.string(since: startedAt))
+                    Text(counter.elapsed(startedAt))
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.9))
                 }
@@ -182,10 +183,10 @@ struct NotchExpandedView: View {
             NotchShape(radius: 16).fill(Color.black)
 
             HStack(spacing: 12) {
-                Circle().fill(Color.red).frame(width: 8, height: 8)
+                Circle().fill(counter.paused == nil ? Color.red : .orange).frame(width: 8, height: 8)
 
                 SwiftUI.TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                    Text(NotchTimecode.string(since: startedAt))
+                    Text(counter.elapsed(startedAt))
                         .font(.system(size: 13, weight: .semibold, design: .monospaced))
                         .foregroundStyle(.white)
                 }
@@ -214,6 +215,7 @@ struct NotchExpandedView: View {
                 }
                 .buttonStyle(.plain)
 
+                PauseControl(counter: counter)
                 Button(action: onStop) {
                     Image(systemName: "stop.fill")
                         .font(.system(size: 12, weight: .bold))
@@ -222,18 +224,12 @@ struct NotchExpandedView: View {
                         .background(Circle().fill(Color.red.opacity(0.85)))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Stop and edit")
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 14)
         }
         .contentShape(Rectangle())
-    }
-}
-
-enum NotchTimecode {
-    static func string(since date: Date) -> String {
-        let total = Int(Date().timeIntervalSince(date))
-        return String(format: "%02d:%02d", total / 60, total % 60)
     }
 }
 

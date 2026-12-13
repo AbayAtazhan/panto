@@ -4,431 +4,341 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var settings: AppSettings
-    @State private var hoveringRecord = false
+
+    @State private var library = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            VStack(spacing: 12) {
-                recordCard
-                settingsCard
-                if !state.hasScreenPermission {
-                    permissionBanner
+            VStack(spacing: 14) {
+                source
+                audio
+                if settings.details {
+                group("Zoom & Controls") {
+                    row("cursorarrow.click.2", "Zoom on", .indigo) {
+                        Picker("Zoom on", selection: $settings.trigger) {
+                            ForEach(TriggerMode.allCases) { mode in
+                                Text(LocalizedStringKey(mode.title)).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                    if settings.trigger != .clicks {
+                        separator
+                        row("command", "Shortcut", .indigo) {
+                            if state.phase == .idle {
+                                HotKeyField(combo: $settings.hotKey)
+                                    .frame(width: 156, height: 26)
+                                    .help("Click and press a shortcut. Press Escape to cancel.")
+                            } else { Text(settings.hotKey.label) }
+                        }
+                    }
+                    separator
+                    row("plus.magnifyingglass", "Zoom level", .indigo) {
+                        Slider(value: $settings.zoom, in: 1.3...3, step: 0.1) { Text("Zoom level") }
+                            .labelsHidden()
+                            .frame(width: 158)
+                        Text(settings.zoom.formatted(.number.precision(.fractionLength(1))) + "×")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .frame(width: 42, alignment: .trailing)
+                    }
+                    separator
+                    row("menubar.rectangle", "Controls", .gray) {
+                        Picker("Controls", selection: Binding(get: { state.controls }, set: { settings.controls = $0 })) {
+                            if state.selectedDisplay?.supportsNotch == true {
+                                Text("Notch").tag(AppSettings.Controls.notch)
+                            }
+                            Text("Floating bar").tag(AppSettings.Controls.floating)
+                            Text("Menu bar only").tag(AppSettings.Controls.menu)
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                }
+                HStack(spacing: 16) {
+                    Toggle("Editable cursor", isOn: $settings.editable)
+                        .help("Store motion separately. The raw video will have no pointer.")
+                    Toggle("Clean desktop", isOn: $state.target.clean)
+                        .disabled(state.target.mode == .window || state.target.mode == .application)
+                        .help("Exclude desktop icons and Notification Center from display capture.")
+                    Toggle("3 s", isOn: $settings.countdownEnabled).help("Countdown")
+                }
+                .toggleStyle(.checkbox)
+                }
+                if state.showingPreview {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12).fill(.black)
+                        if let image = state.preview {
+                            Image(decorative: image, scale: 1).resizable().scaledToFit()
+                        } else { ProgressView() }
+                    }
+                    .frame(height: 142)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 4)
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .disabled(state.phase != .idle)
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
+            .padding(.bottom, 18)
+
+            if !state.hasScreenPermission {
+                HStack(spacing: 10) {
+                    Image(systemName: "lock.display").foregroundStyle(.orange)
+                    Text("Allow Screen Recording in System Settings, then reopen Panto.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Settings…") { state.openPrivacy("ScreenCapture") }
+                }
+                .font(.callout)
+                .padding(12)
+                .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 20)
+                .padding(.bottom, 14)
+            }
+            Divider()
             footer
         }
-        .frame(width: 480)
-        .background(background)
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: state.isRecording)
+        .frame(width: 582)
+        .background(Color(nsColor: .windowBackgroundColor))
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             state.refreshEnvironment()
         }
-        .sheet(item: $state.editor) { model in
-            EditorView(model: model)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            state.refreshDisplays()
         }
-    }
-
-    // MARK: - Chrome
-
-    private var background: some View {
-        ZStack {
-            Color(nsColor: .windowBackgroundColor)
-            RadialGradient(
-                colors: [Color.accentColor.opacity(0.18), Color.accentColor.opacity(0)],
-                center: UnitPoint(x: 0.08, y: 0.0),
-                startRadius: 8,
-                endRadius: 460
-            )
+        .task(id: "\(settings.selectedDisplayID ?? 0)-\(state.target.mode.rawValue)-\(state.hasScreenPermission)") {
+            await state.updateSources()
         }
-        .ignoresSafeArea()
-    }
-
-    private var header: some View {
-        HStack(spacing: 12) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 44, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .shadow(color: .black.opacity(0.18), radius: 7, y: 2)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Panto")
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
-                Text("Screen recordings with a camera")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-            statusPill
+        .onDisappear { state.showingPreview = false }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMiniaturizeNotification)) { event in
+            if (event.object as? NSWindow)?.identifier?.rawValue == "recorder" { state.showingPreview = false }
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 16)
-        .padding(.bottom, 13)
-    }
-
-    private var statusPill: some View {
-        let active = state.isRecording
-        let color: Color = active ? .red : .green
-        return HStack(spacing: 5) {
-            Circle()
-                .fill(color)
-                .frame(width: 6, height: 6)
-            Text(active ? "REC" : "READY")
-                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+        .onChange(of: settings.selectedDisplayID) {
+            state.target.choice = nil
+            state.target.area = nil
+            state.showingPreview = false
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(Capsule().fill(color.opacity(0.12)))
-        .foregroundStyle(color)
+        .task(id: "\(state.showingPreview)-\(state.target)-\(state.phase)") { await state.updatePreview() }
+        .alert("Panto", isPresented: Binding(get: { state.message != nil }, set: { if !$0 { state.message = nil } })) {
+            Button("OK") { state.message = nil }
+        } message: { Text(state.message ?? "") }
     }
 
-    private var card: some View {
-        RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .fill(.regularMaterial)
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.10))
-            )
-            .shadow(color: .black.opacity(0.07), radius: 12, y: 4)
-    }
-
-    // MARK: - Record
-
-    private var recordCard: some View {
-        HStack(spacing: 16) {
-            Button {
-                state.toggle()
-            } label: {
-                recordButton
-            }
-            .buttonStyle(.plain)
-            .disabled(state.isBusy)
-            .onHover { hoveringRecord = $0 }
-            .help(state.isRecording ? "Stop and edit" : "Start recording")
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(state.isRecording ? "Recording" : "Ready to record")
-                    .font(.system(size: 16, weight: .semibold))
-
-                Text(state.status)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(state.isRecording
-                     ? "Press \(settings.hotKey.label) to zoom at the pointer"
-                     : settings.trigger.detail)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
-            }
-
-            Spacer(minLength: 0)
-
-            if state.isRecording || state.isBusy {
-                Text(timecode(state.elapsed))
-                    .font(.system(size: 24, weight: .medium, design: .monospaced))
-                    .monospacedDigit()
-                    .foregroundStyle(state.isRecording ? Color.red : .secondary)
-            }
-        }
-        .padding(16)
-        .background(card)
-    }
-
-    private var recordButton: some View {
-        ZStack {
-            Circle()
-                .stroke(Color.red.opacity(0.16), lineWidth: 9)
-                .frame(width: 82, height: 82)
-                .scaleEffect(state.isRecording ? 1.04 : 1)
-
-            Circle()
-                .fill(
-                    LinearGradient(
-                        colors: [Color(red: 1.0, green: 0.36, blue: 0.33), Color(red: 0.76, green: 0.07, blue: 0.12)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .frame(width: 60, height: 60)
-                .shadow(color: .red.opacity(0.35), radius: 10, y: 4)
-
-            if state.isBusy {
-                ProgressView().controlSize(.small).tint(.white)
-            } else if state.isRecording {
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Color.white)
-                    .frame(width: 18, height: 18)
-            } else {
-                Image(systemName: "video.fill")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
-        }
-        .scaleEffect(hoveringRecord && !state.isBusy ? 1.04 : 1)
-        .animation(.easeOut(duration: 0.15), value: hoveringRecord)
-    }
-
-    // MARK: - Settings
-
-    private var settingsCard: some View {
-        VStack(spacing: 0) {
-            settingRow(
-                icon: "display",
-                title: "Display",
-                subtitle: displaySubtitle
-            ) {
-                Picker("", selection: Binding(
-                    get: { settings.selectedDisplayID },
-                    set: { settings.selectedDisplayID = $0 }
-                )) {
-                    ForEach(state.displays) { display in
-                        Text(display.name).tag(Optional(display.id))
+    private var source: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                ForEach(CaptureMode.allCases, id: \.self) { mode in
+                    let active = mode == state.target.mode
+                    Button {
+                        guard !active else { return }
+                        state.target = CaptureTarget(mode: mode, clean: state.target.clean)
+                        state.showingPreview = false
+                    } label: {
+                        VStack(spacing: 5) {
+                            Image(systemName: mode.symbol).font(.system(size: 21, weight: .medium)).frame(height: 26)
+                            Text(LocalizedStringKey(mode.rawValue)).font(.callout.weight(.medium)).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, 9)
+                        .foregroundStyle(active ? Color.accentColor : .secondary)
+                        .background(active ? Color.accentColor.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 12))
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
-                .labelsHidden()
-                .frame(width: 178)
-                .disabled(state.isRecording)
+                Divider().frame(height: 34)
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { settings.details.toggle() }
+                } label: {
+                    Image(systemName: "slider.horizontal.3").font(.title2)
+                        .frame(width: 40, height: 40)
+                        .background(.primary.opacity(settings.details ? 0.09 : 0.035), in: Circle())
+                }.buttonStyle(.plain).help("Recording settings").accessibilityLabel("Recording settings")
             }
-
-            rowDivider
-
-            settingRow(
-                icon: "cursorarrow.click.2",
-                title: "Zoom on",
-                subtitle: settings.trigger.detail
-            ) {
-                Picker("", selection: $settings.trigger) {
-                    ForEach(TriggerMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
+            HStack {
+                if let display = state.selectedDisplay {
+                    Picker("Display", selection: $settings.selectedDisplayID) {
+                        ForEach(state.displays) { item in Text(item.name).tag(Optional(item.id)) }
+                    }.labelsHidden().frame(maxWidth: 220)
+                    if state.target.mode == .display {
+                        Text("\(String(display.pixelWidth)) × \(String(display.pixelHeight))  ·  60 fps")
+                            .font(.callout).foregroundStyle(.secondary)
+                    } else if state.target.mode == .area {
+                        Button { state.chooseArea() } label: {
+                            if let area = state.target.area {
+                                Text("\(Int(area.width)) × \(Int(area.height))")
+                            } else { Text("Select area…") }
+                        }
+                    } else {
+                        Picker("Source", selection: $state.target.choice) {
+                            Text("Choose…").tag(CaptureChoice?.none)
+                            ForEach(state.choices) { choice in Text(choice.name).tag(Optional(choice)) }
+                        }.labelsHidden()
+                        Button { Task { await state.updateSources() } } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }.buttonStyle(.borderless).help("Refresh sources")
                     }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(width: 180)
-                .disabled(state.isRecording)
-            }
-
-            if settings.trigger != .clicks {
-                rowDivider
-                settingRow(
-                    icon: "command",
-                    title: "Hotkey",
-                    subtitle: "Click the field and press a combo"
-                ) {
-                    HotKeyField(combo: $settings.hotKey)
-                        .frame(width: 122, height: 28)
-                }
-            }
-
-            rowDivider
-
-            settingRow(
-                icon: "plus.magnifyingglass",
-                title: "Zoom strength",
-                subtitle: "How close the camera gets"
-            ) {
-                HStack(spacing: 8) {
-                    Slider(value: $settings.zoom, in: 1.3...3.0)
-                        .frame(width: 128)
-                    Text(String(format: "%.1f×", settings.zoom))
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 34, alignment: .trailing)
-                }
-            }
-
-            rowDivider
-
-            settingRow(
-                icon: "speaker.wave.2",
-                title: "System audio",
-                subtitle: "App sound and music"
-            ) {
-                Toggle("", isOn: $settings.systemAudio)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-            }
-
-            rowDivider
-
-            settingRow(
-                icon: "mic",
-                title: "Microphone",
-                subtitle: "Voiceover track, mixed on export"
-            ) {
-                Toggle("", isOn: $settings.microphone)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-            }
-
-            rowDivider
-
-            settingRow(
-                icon: "menubar.rectangle",
-                title: "Notch controls",
-                subtitle: NotchHUDController.isSupported ? "REC and Zoom under the camera, replaces the bar" : "Needs a MacBook with a notch"
-            ) {
-                Toggle("", isOn: Binding(
-                    get: { settings.useNotch },
-                    set: { value in
-                        settings.useNotch = value
-                        if value { settings.showHUD = false }
-                    }
-                ))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .disabled(!NotchHUDController.isSupported)
-            }
-
-            rowDivider
-
-            settingRow(
-                icon: "rectangle.on.rectangle",
-                title: "Floating controls",
-                subtitle: "Never appears in the recording"
-            ) {
-                Toggle("", isOn: Binding(
-                    get: { settings.showHUD },
-                    set: { value in
-                        settings.showHUD = value
-                        if value { settings.useNotch = false }
-                    }
-                ))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+                } else { Text("No display connected") }
+                Spacer(minLength: 2)
+                Button { state.showingPreview.toggle() } label: {
+                    Image(systemName: state.showingPreview ? "eye.slash" : "eye").font(.title3)
+                }.buttonStyle(.borderless).help("Preview").accessibilityLabel("Preview")
+                    .disabled(!state.target.ready || !state.hasScreenPermission)
             }
         }
-        .padding(.vertical, 4)
-        .background(card)
     }
 
-    private var displaySubtitle: String {
-        guard let display = state.selectedDisplay else { return "No display" }
-        return "\(display.pixelWidth) × \(display.pixelHeight) px · 60 fps · HEVC"
+    private var audio: some View {
+        HStack(spacing: 10) {
+            device("Mac audio", "speaker.wave.2.fill", $settings.systemAudio)
+            device("Microphone", "mic.fill", $settings.microphone)
+            device("Camera", "video.fill", $state.webcam)
+        }
     }
 
-    private var rowDivider: some View {
-        Divider()
-            .opacity(0.5)
-            .padding(.leading, 52)
+    private func device(_ name: LocalizedStringKey, _ icon: String, _ value: Binding<Bool>) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).foregroundStyle(value.wrappedValue ? Color.accentColor : .secondary)
+            if icon == "mic.fill" && value.wrappedValue && state.microphoneDenied {
+                Button("Allow access") { state.openPrivacy("Microphone") }.buttonStyle(.link)
+            } else { Text(name).font(.callout).lineLimit(1).minimumScaleFactor(0.8) }
+            Spacer(minLength: 1)
+            Toggle(name, isOn: value).labelsHidden()
+        }
+        .padding(.horizontal, 10).frame(maxWidth: .infinity).frame(height: 42)
+        .background(value.wrappedValue ? Color.accentColor.opacity(0.08) : Color.primary.opacity(0.045),
+                    in: RoundedRectangle(cornerRadius: 11))
     }
 
-    private func settingRow<Content: View>(
-        icon: String,
-        title: String,
-        subtitle: String,
-        @ViewBuilder control: () -> Content
-    ) -> some View {
-        HStack(spacing: 12) {
+    private func group<Rows: View>(_ name: LocalizedStringKey, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(name).font(.headline).padding(.leading, 3)
+            VStack(spacing: 0) { rows() }
+                .padding(.vertical, 3)
+                .background(Color(nsColor: .controlBackgroundColor).opacity(0.58), in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.09)))
+        }
+    }
+
+    private func row<Control: View>(_ icon: String, _ title: LocalizedStringKey, _ tint: Color,
+                                    @ViewBuilder control: () -> Control) -> some View {
+        HStack(spacing: 10) {
             Image(systemName: icon)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 26, height: 26)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.primary.opacity(0.06))
-                )
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(size: 12, weight: .medium))
-                Text(subtitle)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .layoutPriority(1)
-            }
-
-            Spacer(minLength: 8)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: 23, height: 23)
+                .background(tint.gradient, in: RoundedRectangle(cornerRadius: 6))
+                .accessibilityHidden(true)
+            Text(title).font(.body)
+            Spacer(minLength: 4)
             control()
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 13)
+        .frame(height: 42)
     }
 
-    private var permissionBanner: some View {
-        HStack(spacing: 11) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 13))
-                .foregroundStyle(.orange)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Screen Recording is off")
-                    .font(.system(size: 11, weight: .semibold))
-                Text("If the toggle looks on, macOS lost the grant after a rebuild — reset it.")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 6)
-
-            Button("Fix") {
-                state.resetPermissions()
-                state.openScreenRecordingSettings()
-            }
-            .controlSize(.small)
-            .help("Reset the stale permission, then reopen Panto")
-        }
-        .padding(11)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.orange.opacity(0.10))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.orange.opacity(0.22))
-        )
-    }
-
-    // MARK: - Footer
+    private var separator: some View { Divider().padding(.leading, 46) }
 
     private var footer: some View {
         HStack(spacing: 14) {
-            Button {
-                state.openRecordingsFolder()
-            } label: {
-                Label("Recordings", systemImage: "folder")
+            Button { library.toggle() } label: {
+                Label("Projects", systemImage: "clock.arrow.circlepath")
             }
-            .buttonStyle(.link)
-            .font(.system(size: 11))
-
+            .buttonStyle(.borderless).disabled(!state.canOpen)
+            .popover(isPresented: $library) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Recent projects").font(.headline)
+                    if state.recent.isEmpty { Text("No projects yet").foregroundStyle(.secondary) }
+                    ScrollView {
+                        ForEach(state.recent, id: \.self) { path in
+                            let url = URL(fileURLWithPath: path)
+                            Button { library = false; state.open(url) } label: {
+                                HStack {
+                                    Image(systemName: "film").foregroundStyle(.indigo)
+                                    Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                                    Spacer()
+                                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                                }
+                                .padding(8).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                            }.buttonStyle(.plain).help(path)
+                            .contextMenu {
+                                Button("Remove from Recents") { state.forgetRecent(path) }
+                            }
+                        }
+                    }
+                    .frame(height: min(300, CGFloat(state.recent.count) * 44))
+                }.padding(16).frame(width: 340)
+            }
+            Button(action: state.openRecordingsFolder) {
+                Label("Recordings", systemImage: "folder").labelStyle(.iconOnly)
+            }
+            .buttonStyle(.borderless)
+            .help("Open Movies/Panto")
+            Button(action: state.openRecording) {
+                Label("Open Recording…", systemImage: "film.stack").labelStyle(.iconOnly)
+            }
+            .buttonStyle(.borderless)
+            .disabled(!state.canOpen)
+            .help("Open Recording…")
             if state.lastURL != nil {
-                Button {
-                    state.revealLast()
-                } label: {
-                    Label("Reveal last", systemImage: "arrow.up.forward.app")
+                Button(action: state.revealLast) {
+                    Label("Reveal last recording", systemImage: "arrow.up.forward.square").labelStyle(.iconOnly)
                 }
-                .buttonStyle(.link)
-                .font(.system(size: 11))
+                .buttonStyle(.borderless)
+                .help("Reveal last recording in Finder")
             }
-
             Spacer()
-
-            Text("MIT · v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev")")
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
+            if case .recording(let date) = state.phase {
+                RecordingClock(counter: state.zoomCounter, start: date)
+                    .padding(6).background(.black, in: Capsule())
+                Button(state.paused ? "Resume" : "Pause", action: state.togglePause)
+            }
+            Button(action: state.toggle) {
+                HStack(spacing: 7) {
+                    if state.countdown > 0 { Text(String(state.countdown)).monospacedDigit() } else if state.isBusy {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: state.isRecording ? "stop.fill" : "record.circle")
+                    }
+                    switch state.phase {
+                    case .opening: Text("Opening…")
+                    case .starting: Text(state.countdown > 0 ? "Cancel" : "Starting…")
+                    case .finishing: Text("Saving…")
+                    case .recording: Text("Stop & Edit")
+                    case .idle: Text(state.hasScreenPermission ? "Start Recording" : "Allow Recording")
+                    }
+                }
+                .font(.body.weight(.semibold))
+                .frame(minWidth: 136)
+            }
+            .buttonStyle(RecordButtonStyle())
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(!state.isRecording && !state.canStart && state.countdown == 0)
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 10)
-        .padding(.bottom, 14)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+        .background(.bar)
     }
+}
 
-    private func timecode(_ interval: TimeInterval) -> String {
-        let total = Int(interval)
-        return String(format: "%02d:%02d", total / 60, total % 60)
+private struct RecordButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 15)
+            .frame(height: 34)
+            .foregroundStyle(.white)
+            .background(Color(red: 0.84, green: 0.13, blue: 0.19).gradient, in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
+            .contentShape(Capsule())
+            .brightness(configuration.isPressed ? -0.09 : 0)
+            .opacity(enabled ? 1 : 0.65)
     }
 }
 
@@ -436,33 +346,15 @@ struct MenuBarView: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        Button(state.isRecording ? "Stop and Edit" : "Start Recording") {
-            state.toggle()
-        }
-        .keyboardShortcut("r")
-
-        Button("Zoom Now") {
-            state.manualZoom()
-        }
-        .disabled(!state.isRecording)
-
+        Button(state.isRecording ? "Stop and Edit" : "Start Recording", action: state.toggle)
+            .disabled(!state.isRecording && !state.canStart)
+        Button(state.paused ? "Resume" : "Pause", action: state.togglePause).disabled(!state.isRecording)
+        Button("Zoom Now", action: state.manualZoom).disabled(!state.isRecording || state.paused)
         Divider()
-
-        Button("Show Panto") {
-            state.showWindow()
-        }
-
-        if state.lastURL != nil {
-            Button("Reveal Last Recording") {
-                state.revealLast()
-            }
-        }
-
+        Button("Show Panto", action: state.showWindow)
+        Button("Recordings", action: state.openRecordingsFolder)
+        if state.lastURL != nil { Button("Reveal Last Recording", action: state.revealLast) }
         Divider()
-
-        Button("Quit Panto") {
-            NSApp.terminate(nil)
-        }
-        .keyboardShortcut("q")
+        Button("Quit Panto") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }

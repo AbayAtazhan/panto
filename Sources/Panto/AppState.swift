@@ -1,7 +1,8 @@
 import AVFoundation
 import AppKit
-import Combine
 import SwiftUI
+import UniformTypeIdentifiers
+import ScreenCaptureKit
 
 @MainActor
 final class AppState: ObservableObject {
@@ -10,199 +11,354 @@ final class AppState: ObservableObject {
         let name: String
         let pixelWidth: Int
         let pixelHeight: Int
+        let supportsNotch: Bool
+    }
+
+    enum Phase: Equatable {
+        case idle, opening, starting, recording(Date), finishing
     }
 
     let settings: AppSettings
-
-    @Published var displays: [Display] = []
-    @Published var isRecording = false
-    @Published var isBusy = false
-    @Published var status = "Ready"
-    @Published var elapsed: TimeInterval = 0
-    @Published var lastURL: URL?
-    @Published var hasScreenPermission = false
-    @Published var hasAccessibility = false
+    @Published private(set) var displays: [Display] = []
+    @Published private(set) var phase = Phase.idle
+    @Published private(set) var lastURL: URL?
+    @Published private(set) var hasScreenPermission = false
+    @Published private(set) var microphoneDenied = false
+    @Published var message: String?
     @Published var editor: EditorModel?
     let zoomCounter = ZoomCounter()
-
+    @Published var target = CaptureTarget() {
+        didSet { if target.clean != oldValue.clean { settings.clean = target.clean } }
+    }
+    @Published var choices: [CaptureChoice] = []
+    @Published var preview: CGImage?
+    @Published var showingPreview = false
+    @Published var webcam = false
+    @Published var countdown = 0
+    @Published var paused = false
+    @Published var selectingArea = false
+    @Published private(set) var recent = UserDefaults.standard.stringArray(forKey: "recentProjects") ?? []
+    private var editorWindow: EditorWindow?
+    private let areaPicker = AreaPicker()
+    private var didRestore = false
+    private var startedCountdown = false
     private let recorder = Recorder()
     private let hud = HUDController()
     private let notchHUD = NotchHUDController()
-    private var timer: Timer?
-    private var startedAt: Date?
-    private var cancellables: Set<AnyCancellable> = []
+    private var recordingDisplay: Display?
+    var reopen: (() -> Void)?
+
+    var isRecording: Bool {
+        if case .recording = phase { return true }
+        return false
+    }
+    var isBusy: Bool { phase == .starting || phase == .finishing || phase == .opening }
+    var canStart: Bool { canOpen && selectedDisplay != nil && (target.ready || !hasScreenPermission) }
 
     init(settings: AppSettings) {
         self.settings = settings
+        target = CaptureTarget(clean: settings.clean)
         refreshEnvironment()
-        registerHotKey()
-
-        HotKeyCenter.shared.onPress = { [weak self] in
-            self?.hotKeyPressed()
+        zoomCounter.togglePause = { [weak self] in self?.togglePause() }
+        recorder.onLevel = { [weak self] level in
+            guard let self, self.isRecording, !self.paused else { return }
+            self.zoomCounter.level = level
         }
-        settings.$hotKey
-            .dropFirst()
-            .sink { [weak self] _ in self?.registerHotKey() }
-            .store(in: &cancellables)
-    }
-
-    private func registerHotKey() {
-        HotKeyCenter.shared.register(settings.hotKey)
-    }
-
-    private func hotKeyPressed() {
-        guard isRecording else {
-            Log.write("hotkey: press ignored, not recording")
-            return
-        }
-        manualZoom()
+        recorder.onInterruption = { [weak self] message in self?.stop(reason: message) }
     }
 
     func refreshEnvironment() {
         hasScreenPermission = CGPreflightScreenCaptureAccess()
-        hasAccessibility = AXIsProcessTrusted()
+        let authorization = AVCaptureDevice.authorizationStatus(for: .audio)
+        microphoneDenied = authorization == .denied || authorization == .restricted
         refreshDisplays()
-        registerHotKey()
     }
 
     func refreshDisplays() {
-        let screens = NSScreen.screens.compactMap { screen -> Display? in
+        displays = NSScreen.screens.compactMap { screen in
             guard let id = screen.pantoDisplayID else { return nil }
-            let pixelsWide = Int(CGDisplayPixelsWide(id))
-            let pixelsHigh = Int(CGDisplayPixelsHigh(id))
-            return Display(
-                id: id,
-                name: screen.localizedName,
-                pixelWidth: pixelsWide,
-                pixelHeight: pixelsHigh
-            )
+            return Display(id: id, name: screen.localizedName, pixelWidth: screen.pantoWidth,
+                           pixelHeight: screen.pantoHeight, supportsNotch: NotchHUDController.notchFrame(for: screen) != nil)
         }
-        displays = screens
-        if displays.isEmpty == false,
-           settings.selectedDisplayID == nil || !screens.contains(where: { $0.id == settings.selectedDisplayID }) {
-            settings.selectedDisplayID = screens.first?.id
+        if let recordingDisplay, !displays.contains(recordingDisplay) {
+            stop(reason: String(localized: "The recorded display changed. Panto stopped recording."))
+        }
+        if phase == .idle, !displays.isEmpty, selectedDisplay == nil {
+            settings.selectedDisplayID = displays.first?.id
         }
     }
 
     var selectedDisplay: Display? {
-        displays.first { $0.id == settings.selectedDisplayID } ?? displays.first
+        displays.first { $0.id == settings.selectedDisplayID }
+    }
+
+    var controls: AppSettings.Controls {
+        settings.controls == .notch && selectedDisplay?.supportsNotch != true ? .floating : settings.controls
+    }
+
+    func updateSources() async {
+        preview = nil
+        choices = []
+        guard let id = selectedDisplay?.id, hasScreenPermission, phase == .idle,
+              target.mode == .window || target.mode == .application else { return }
+        do {
+            let mode = target.mode
+            let list = try await CaptureTarget.list(mode: mode, displayID: id)
+            guard !Task.isCancelled, mode == target.mode, id == selectedDisplay?.id else { return }
+            choices = list
+            if let choice = target.choice {
+                target.choice = list.first { $0.id == choice.id }
+                if target.choice == nil { showingPreview = false }
+            }
+        } catch { if !Task.isCancelled { message = error.localizedDescription } }
+    }
+
+    func updatePreview() async {
+        preview = nil
+        guard let id = selectedDisplay?.id, target.ready, hasScreenPermission, showingPreview, canOpen else { return }
+        do {
+            let source = try await target.resolve(displayID: id)
+            let config = source.configuration
+            let ratio = min(1, 760.0 / Double(max(config.width, config.height)))
+            config.width = max(2, Int(Double(config.width) * ratio))
+            config.height = max(2, Int(Double(config.height) * ratio))
+            config.scalesToFit = true
+            config.showsCursor = false
+            while !Task.isCancelled, showingPreview, canOpen {
+                let image = try await SCScreenshotManager.captureImage(contentFilter: source.filter, configuration: config)
+                guard !Task.isCancelled, showingPreview, canOpen else { break }
+                preview = image
+                try await Task.sleep(for: .milliseconds(700))
+            }
+        } catch {
+            if !Task.isCancelled { showingPreview = false; message = error.localizedDescription }
+        }
+    }
+
+    func chooseArea() {
+        guard let screen = NSScreen.screens.first(where: { $0.pantoDisplayID == selectedDisplay?.id }) else { return }
+        showingPreview = false
+        selectingArea = true
+        hideWindow()
+        areaPicker.show(on: screen) { [weak self] rect in
+            guard let self else { return }
+            if let rect { self.target.area = rect }
+            self.selectingArea = false
+            self.showWindow()
+        }
+    }
+
+    func togglePause() {
+        guard isRecording else { return }
+        paused.toggle()
+        recorder.setPaused(paused)
+        if paused {
+            zoomCounter.paused = Date()
+            zoomCounter.level = 0
+        } else if let date = zoomCounter.paused {
+            zoomCounter.excluded += Date().timeIntervalSince(date)
+            zoomCounter.paused = nil
+        }
     }
 
     func toggle() {
-        isRecording ? stop() : start()
-    }
-
-    func start() {
-        guard !isRecording, !isBusy else { return }
-        guard let display = selectedDisplay else {
-            status = "No display found."
+        if countdown > 0 {
+            startedCountdown = false
+            countdown = 0
             return
         }
+        if isRecording { stop() } else { start() }
+    }
 
-        if !CGPreflightScreenCaptureAccess() {
-            CGRequestScreenCaptureAccess()
-            hasScreenPermission = CGPreflightScreenCaptureAccess()
-            guard hasScreenPermission else {
-                status = "Allow Screen Recording, then reopen Panto."
-                showWindow()
-                return
-            }
+    private func start() {
+        guard canStart, let display = selectedDisplay else { return }
+        message = nil
+        if !hasScreenPermission || !CGPreflightScreenCaptureAccess() {
+            hasScreenPermission = CGRequestScreenCaptureAccess()
+            showWindow()
+            if !hasScreenPermission { openPrivacy("ScreenCapture") }
+            return
         }
-
-        status = "Starting…"
-        isBusy = true
+        hasScreenPermission = true
+        showingPreview = false
+        preview = nil
+        phase = .starting
+        let options = Recorder.Options(displayID: display.id, systemAudio: settings.systemAudio,
+                                       microphone: settings.microphone, trigger: settings.trigger, target: target, webcam: webcam, editable: settings.editable)
         Task {
-            var useMicrophone = settings.microphone
-            if useMicrophone {
-                useMicrophone = await requestMicrophonePermission()
-                if !useMicrophone {
-                    status = "Microphone denied — recording without voiceover."
+            if options.microphone, !(await AVCaptureDevice.requestAccess(for: .audio)) {
+                microphoneDenied = true
+                return fail(String(localized: "Allow microphone access or turn off Microphone to record without narration."))
+            }
+            if options.webcam, !(await AVCaptureDevice.requestAccess(for: .video)) {
+                return fail(Webcam.failure.localizedDescription)
+            }
+            if settings.countdownEnabled {
+                startedCountdown = true
+                for number in (1...3).reversed() {
+                    countdown = number
+                    try? await Task.sleep(for: .seconds(1))
+                    guard startedCountdown else { phase = .idle; return }
+                }
+                countdown = 0
+                startedCountdown = false
+            }
+            if options.trigger != .clicks {
+                HotKeyCenter.shared.onPress = { [weak self] in self?.manualZoom() }
+                guard HotKeyCenter.shared.register(settings.hotKey) else {
+                    return fail(String(localized: "The zoom shortcut is unavailable. Choose a different shortcut."))
                 }
             }
             do {
-                try await recorder.start(options: Recorder.Options(
-                    displayID: display.id,
-                    systemAudio: settings.systemAudio,
-                    microphone: useMicrophone,
-                    trigger: settings.trigger
-                ))
-                isRecording = true
-                isBusy = false
-                startedAt = Date()
-                elapsed = 0
+                try await recorder.start(options: options)
+                let now = Date()
+                phase = .recording(now)
+                recordingDisplay = display
                 zoomCounter.count = 0
-                startTimer()
+                zoomCounter.level = 0
+                zoomCounter.excluded = 0
+                zoomCounter.paused = nil
+                paused = false
                 hideWindow()
-                status = "Recording"
-                if settings.showHUD {
-                    let notchAvailable = NotchHUDController.isSupported
-                    if settings.useNotch, notchAvailable {
-                        notchHUD.show(
-                            counter: zoomCounter,
-                            startedAt: Date(),
-                            onZoom: { [weak self] in self?.manualZoom() },
-                            onStop: { [weak self] in self?.stop() }
-                        )
-                    } else if settings.showHUD || settings.useNotch {
-                        let capturedScreen = NSScreen.screens.first { $0.pantoDisplayID == display.id }
-                        hud.show(
-                            counter: zoomCounter,
-                            on: capturedScreen,
-                            onZoom: { [weak self] in self?.manualZoom() },
-                            onStop: { [weak self] in self?.stop() }
-                        )
-                    }
+                let zoom: () -> Void = { [weak self] in self?.manualZoom() }
+                let stop: () -> Void = { [weak self] in self?.stop() }
+                switch controls {
+                case .notch:
+                    notchHUD.show(counter: zoomCounter, startedAt: now, onZoom: zoom, onStop: stop)
+                case .floating:
+                    let screen = NSScreen.screens.first { $0.pantoDisplayID == display.id }
+                    hud.show(counter: zoomCounter, startedAt: now, on: screen, onZoom: zoom, onStop: stop)
+                case .menu:
+                    break
                 }
+                refreshDisplays()
             } catch {
-                isBusy = false
-                status = error.localizedDescription
-                showWindow()
+                fail(error.localizedDescription)
             }
         }
+    }
+
+    private func fail(_ reason: String) {
+        HotKeyCenter.shared.unregister()
+        phase = .idle
+        refreshEnvironment()
+        message = reason
+        showWindow()
     }
 
     func manualZoom() {
-        guard isRecording else {
-            Log.write("zoom: request ignored, not recording")
-            return
-        }
-        if recorder.addManualZoom() {
-            zoomCounter.count += 1
-            flash("Zoom \(zoomCounter.count) added")
-        }
+        guard isRecording else { return }
+        guard !paused else { return }
+        if recorder.addManualZoom() { zoomCounter.count += 1 }
+        else { NSSound.beep() }
     }
 
-    func stop() {
+    func stop(reason: String? = nil) {
         guard isRecording else { return }
-        isRecording = false
+        phase = .finishing
+        paused = false
+        recordingDisplay = nil
+        HotKeyCenter.shared.unregister()
         hud.hide()
         notchHUD.hide()
-        timer?.invalidate()
-        timer = nil
-        isBusy = true
-        status = "Finishing recording…"
-
+        showWindow()
         Task {
             do {
                 let result = try await recorder.stop()
-                isBusy = false
-                showWindow()
-                let model = EditorModel(result: result, zoom: settings.zoom)
-                model.onExported = { [weak self] url in
-                    guard let self else { return }
-                    self.lastURL = url
-                    self.editor = nil
-                    self.status = "Saved \(url.lastPathComponent)"
-                    NSWorkspace.shared.activateFileViewerSelecting([url])
-                }
-                editor = model
-                status = "Edit your zooms"
+                phase = .idle
+                refreshEnvironment()
+                var notice = reason
+                if webcam && result.metadata.cameraFile == nil { notice = String(localized: "No camera frames received.") }
+                if settings.microphone && !result.hasMicrophone { notice = String(localized: "No microphone audio received.") }
+                edit(result, notice: notice)
             } catch {
-                isBusy = false
-                status = error.localizedDescription
-                showWindow()
+                fail(error.localizedDescription)
             }
         }
+    }
+
+    var canOpen: Bool { phase == .idle && editor == nil && !selectingArea }
+
+    func openRecording() {
+        guard canOpen else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.quickTimeMovie, .mpeg4Movie]
+        panel.directoryURL = FileManager.default.pantoRecordingsDirectory
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else {
+            phase = .idle
+            return
+        }
+        open(url)
+    }
+
+    func recover() {
+        guard !didRestore else { return }
+        didRestore = true
+        if let path = UserDefaults.standard.string(forKey: "activeProject") {
+            UserDefaults.standard.removeObject(forKey: "activeProject")
+            if FileManager.default.fileExists(atPath: path) { open(URL(fileURLWithPath: path)) }
+        }
+    }
+
+    func open(_ url: URL) {
+        guard canOpen else { return }
+        showingPreview = false
+        phase = .opening
+        Task {
+            do {
+                let saved = try await ProjectStore.shared.loadAsync(url)
+                let asset = AVURLAsset(url: url)
+                guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+                    throw RendererError.noVideoTrack
+                }
+                let duration = try await track.load(.timeRange).duration.seconds
+                let size = try await track.load(.naturalSize)
+                let transform = try await track.load(.preferredTransform)
+                let frame = CGRect(origin: .zero, size: size).applying(transform)
+                guard duration.isFinite, duration > 0, !frame.isEmpty else { throw RendererError.noVideoTrack }
+                let audio = try await asset.loadTracks(withMediaType: .audio)
+                let result = Recorder.Result(url: url, shots: [], duration: duration, hasSystemAudio: !audio.isEmpty,
+                                             hasMicrophone: false, width: Int(frame.width), height: Int(frame.height))
+                phase = .idle
+                edit(result, notice: nil, saved: saved)
+            } catch {
+                fail(error.localizedDescription)
+            }
+        }
+    }
+
+    private func edit(_ result: Recorder.Result, notice: String?,
+                      saved: (ProjectStore.Document, RecordingMetadata)? = nil) {
+        lastURL = result.url
+        recent.removeAll { $0 == result.url.path }
+        recent.insert(result.url.path, at: 0)
+        recent = Array(recent.prefix(15))
+        UserDefaults.standard.set(recent, forKey: "recentProjects")
+        UserDefaults.standard.set(result.url.path, forKey: "activeProject")
+        let model = EditorModel(result: result, zoom: settings.zoom, store: .shared, saved: saved)
+        if let notice { model.status = notice }
+        model.onExported = { [weak self] url in
+            self?.lastURL = url
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+        model.onClose = { [weak self] in
+            guard let self else { return }
+            self.editorWindow?.window.orderOut(nil)
+            self.editorWindow = nil
+            self.editor = nil
+            UserDefaults.standard.removeObject(forKey: "activeProject")
+            self.showWindow()
+        }
+        editor = model
+        editorWindow = EditorWindow(model: model)
+        editorWindow?.window.makeKeyAndOrderFront(nil)
+        hideWindow()
+    }
+
+    func forgetRecent(_ path: String) {
+        recent.removeAll { $0 == path }
+        UserDefaults.standard.set(recent, forKey: "recentProjects")
     }
 
     func revealLast() {
@@ -212,81 +368,29 @@ final class AppState: ObservableObject {
 
     func openRecordingsFolder() {
         let directory = FileManager.default.pantoRecordingsDirectory
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        NSWorkspace.shared.open(directory)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if !NSWorkspace.shared.open(directory) { message = String(localized: "Could not open the recordings folder.") }
+        } catch { message = error.localizedDescription }
     }
 
     func showWindow() {
         NSApp.activate(ignoringOtherApps: true)
-        if let window = NSApp.windows.first(where: { $0.canBecomeKey }) {
+        if let editorWindow { editorWindow.window.makeKeyAndOrderFront(nil); return }
+        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "recorder" }) {
             window.makeKeyAndOrderFront(nil)
+        } else {
+            reopen?()
         }
     }
 
-    func hideWindow() {
-        NSApp.windows.filter { $0.canBecomeKey }.forEach { $0.orderOut(nil) }
+    private func hideWindow() {
+        NSApp.windows.first { $0.identifier?.rawValue == "recorder" }?.orderOut(nil)
     }
 
-    private func requestMicrophonePermission() async -> Bool {
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized:
-            return true
-        case .notDetermined:
-            return await withCheckedContinuation { continuation in
-                AVCaptureDevice.requestAccess(for: .audio) { granted in
-                    continuation.resume(returning: granted)
-                }
-            }
-        default:
-            return false
-        }
-    }
-
-    func requestScreenPermission() {
-        CGRequestScreenCaptureAccess()
-        hasScreenPermission = CGPreflightScreenCaptureAccess()
-    }
-
-    func openAccessibilitySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+    func openPrivacy(_ service: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(service)") {
             NSWorkspace.shared.open(url)
         }
-    }
-
-    /// Ad-hoc builds get a new code hash on every rebuild, and macOS keys the
-    /// screen-recording grant to that hash. Resetting clears the stale entry so the
-    /// system prompt can appear again.
-    func resetPermissions() {
-        let bundleID = Bundle.main.bundleIdentifier ?? "app.panto.recorder"
-        for service in ["ScreenCapture", "Accessibility", "Microphone"] {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-            process.arguments = ["reset", service, bundleID]
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            try? process.run()
-            process.waitUntilExit()
-        }
-        hasScreenPermission = false
-        status = "Permission reset — quit Panto, open it again, then allow screen recording."
-    }
-
-    func openScreenRecordingSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    private func flash(_ message: String) {
-        status = message
-    }
-
-    private func startTimer() {
-        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
-            guard let self, let startedAt = self.startedAt else { return }
-            self.elapsed = Date().timeIntervalSince(startedAt)
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
     }
 }

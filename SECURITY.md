@@ -1,39 +1,27 @@
-# Security policy
+# Security and privacy
 
-## Reporting a vulnerability
+Report vulnerabilities privately using GitHub’s **Security → Advisories → Report a vulnerability**. Avoid posting recordings, local file paths or private project files in public reports.
 
-Open a private security advisory on GitHub: **Security → Advisories → Report a vulnerability**.
-Please do not open a public issue for anything that could be exploited.
+## Data on this Mac
 
-You can expect an answer within 7 days. Fixes ship in the next patch release, and credit is
-given in `CHANGELOG.md` unless you prefer to stay anonymous.
+| Data | Use and location |
+| --- | --- |
+| Screen and optional system audio | Preview or record the selected source. Recordings are saved in `~/Movies/Panto/`. |
+| Microphone | Optional narration recorded as a separate track in the original MOV. |
+| Camera | Optional separate `.camera.mov` alongside the screen recording. Hiding the overlay leaves this file intact. |
+| Pointer and zooms | During capture Panto monitors mouse-down events and samples pointer positions in the capture rectangle. A custom shortcut is registered only while recording in a shortcut mode. Motion and click timing may reveal interactions even with a hidden cursor. |
+| Project data | `~/Library/Application Support/Panto/Projects/` contains JSON edits, captions, absolute source paths and optional binary motion files. The hash in the filename does not encrypt the contents. |
+| Speech | On request, Panto uses local recognition for the selected audio track. Temporary audio chunks are removed after processing. A crash can leave temporary files behind. |
+| Preferences and diagnostics | Settings, recent paths and the open project path use UserDefaults. `~/Library/Logs/Panto.log` may contain shortcut labels, registration results and press timestamps. |
 
-## What Panto can access
+Closing an editor keeps the saved project. Removing a recent item clears the list entry. To remove a project’s data, locate its JSON by the source URL and remove the matching JSON and same-named `.motion` file. Originals, camera footage and exported MP4s are separate files. Check any backups or synced folders independently.
 
-Panto is a screen recorder, so it asks for powerful permissions. Here is exactly what it does
-with them:
+## Network access
 
-| Permission | Why | Where it goes |
-|---|---|---|
-| Screen Recording (+ system audio) | The whole point: capture a display | Written to a local `.mov` in `~/Movies/Panto` |
-| Microphone | Optional voiceover track | Same local `.mov`, second audio track |
-| Accessibility | Optional: detect clicks for auto-zoom | Click coordinates only, kept in memory for the render |
+Recording, editing, recognition and export stay on the Mac. There is no built-in telemetry, account or upload service. Update checks are disabled by default. Manual or enabled automatic checks contact GitHub for release metadata in standard builds. Optional Sparkle builds contact the configured feed and can download signed updates. Neither updater sends recordings or project files.
 
-## What Panto does not do
+## Limits
 
-- No network requests. No analytics, no crash reporting, no accounts.
-- No cloud, no upload, no “share link”.
-- No passwords, no keychain items, no biometric templates.
-- The diagnostics log (`~/Library/Logs/Panto.log`) is local and contains no screen content —
-  only timestamps, permission and hotkey state.
+Clean desktop can reduce clutter. It cannot guarantee that every notification, desktop item or sensitive interaction is hidden. System audio may contain unrelated sounds. Pause excludes samples from the output while capture devices remain active. Stop to end capture.
 
-## Known limitations
-
-- Release builds are ad-hoc signed (or signed with a local `Panto Dev` certificate) until the
-  project has a Developer ID. Verify the source before running builds from strangers.
-- Screen recording is inherently sensitive: anything visible on the captured display ends up in
-  the file. Panto does not redact anything automatically.
-
-## Supported versions
-
-Only the latest release receives security fixes.
+Development signatures are local or ad hoc. Use trusted sources and keep macOS verification enabled. Only the latest published release receives security fixes.

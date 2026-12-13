@@ -5,6 +5,20 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- 0.7.0 preview with window, app and area capture, countdown, pause, optional webcam and microphone meter.
+- Autosaved local projects, editable cursor, cuts, individual zoom controls, canvas styles and social export presets.
+- Simplified Chinese UI, local captions, optional update checks and accelerated long-session tests.
+- Russian interface, grouped recording settings and a single controls picker.
+- Open local MOV and MP4 recordings, preview zooms, undo and redo block edits, and cancel export.
+- Synthetic checks for static video, separate audio tracks, mixing, timeline bounds and file preservation.
+
+### Fixed
+- Capture now uses backing pixels on Retina displays and serializes video, system audio and microphone samples.
+- A stopped stream or changed display ends the session. Shortcuts are released after recording.
+- Export creates an MP4 even without zooms, preserves previous files and keeps the camera inside the frame.
+- Builds preserve privacy permissions.
+
 ## [0.6.0] — 2026-11-02
 
 ### Changed

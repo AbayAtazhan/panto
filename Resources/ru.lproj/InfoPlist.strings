@@ -1,0 +1,3 @@
+"NSMicrophoneUsageDescription" = "Panto использует микрофон для записи голоса на отдельную звуковую дорожку.";
+"NSCameraUsageDescription" = "Panto записывает отдельное видео с камеры, если вы включили её для записи.";
+"NSSpeechRecognitionUsageDescription" = "Panto распознаёт речь на выбранной аудиодорожке прямо на Mac для создания субтитров.";

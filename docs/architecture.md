@@ -1,67 +1,48 @@
-# Architecture
+# Panto architecture
 
-Panto is one Swift package with a single executable target and no third-party dependencies.
-Everything runs locally.
+Panto is a native Swift package for macOS 15 and later. Recording, editing and rendering run locally. The default build uses system frameworks. Distribution builds can opt into Sparkle.
 
-## Pipeline
+## Capture
 
-```
-ScreenCaptureKit ──► AVAssetWriter (HEVC .mov, native pixels)
-        │                └── system audio ──► AAC 48 kHz stereo
-        │                └── microphone   ──► AAC 48 kHz mono
-        │
-        ├──► clicks (CGEvent tap, or pointer-dwell fallback)
-        └──► manual zooms (Carbon hotkey, floating HUD)
-                     │
-                     ▼
-        ZoomShot timeline  ──► editor (add / drag / delete)
-                     │
-                     ▼
-        AVMutableVideoComposition (per-frame affine camera)
-        AVMutableAudioMix (system + mic)
-                     │
-                     ▼
-        AVAssetExportSession ──► H.264 .mp4
-```
+`AppState` coordinates the recorder window, countdown, menu bar, HUD, permissions and editor. `CaptureTarget` resolves the selected display, window, application or rectangle into an SCContentFilter and stream configuration. ScreenCaptureKit coordinates use a top-left origin. Mouse events are converted from AppKit screen coordinates into fractions of the capture rectangle. The window tracker refreshes the window bounds during recording.
 
-The zoom is applied after recording, never live. That is why the camera can be smooth, stay
-inside the frame, and be edited before export.
+`CaptureOutput` serializes display, system audio, microphone and camera callbacks. Each recording owns its own AVAssetWriter. Panto requests up to 60 frames per second and writes an HEVC MOV. System sound and voice use separate stereo and mono AAC inputs at 48 kHz. The optional camera records to a separate 720p H.264 MOV.
 
-## Camera model
+The first complete video frame sets the origin. `CaptureClock` removes paused intervals, rejecting late samples from the previous interval. Pause leaves device sessions active. Stop holds the last complete frame until the end of a static scene and rejects late callbacks. Capture failure, a missing display or a display mode change ends the recording.
 
-`Renderer.render` walks the video at 30 Hz and builds one CGAffineTransform per frame:
+## Projects and editing
 
-1. `ZoomMath.state(at:)` blends active shots with a smoothstep weight → target scale and point.
-2. The point is clamped so the viewport `size / scale` never leaves the frame (no black bars).
-3. The centre is low-pass filtered (`1 - exp(-dt / 0.10)`) to avoid jerky pans.
-4. `translate(centre) · scale · translate(-centre)` is concatenated with the track's preferred
-   transform.
+`ProjectStore` hashes the resolved source path for the project filename. It checks size and modification time before restoring edits. The JSON document holds the source URL, playhead, cuts, zooms, framing and captions. A separate binary property list stores pointer samples and camera metadata. These files are local and unencrypted. Moving the source breaks the association.
 
-Keyframes are only emitted when the matrix changes, which keeps the composition small.
+`EditorModel` keeps up to 64 undo checkpoints, debounces saves by 350 ms and flushes when closing. An active-project path allows one recovery attempt after an unexpected exit from the editor. This covers saved edits to finished media. In-progress writer sessions are outside this recovery mechanism.
 
-## Audio
+`Captioning` extracts up to 48 seconds of the chosen audio track per temporary M4A, requests on-device recognition and maps phrases back to source timestamps. Each temporary file is removed when its chunk finishes.
 
-ScreenCaptureKit and `AVCaptureSession` both deliver `CMSampleBuffer`s timestamped with the host
-clock. The writer session starts at the first video frame; audio buffers that arrive earlier are
-dropped. Export re-inserts every audio track at its own time range, so sync survives.
+## Rendering
 
-## Permissions (TCC)
+`CutList` merges overlapping exclusions into retained spans. `Renderer.prepare` constructs matching video, audio and optional camera segments. Preview and export share the same composition and audio mix.
 
-macOS keys Screen Recording to the code signature. Ad-hoc builds get a new cdhash on every
-rebuild, which silently invalidates the grant. `make_app.sh` therefore:
+`CameraPath` computes changes to the zoom transform at 60 Hz, skipping idle intervals. The viewport is bounded before and after smoothing the centre. `PointerPath` smooths nearby observations while keeping click positions fixed. The Core Image compositor maps output time to source time, applies orientation, zoom and cursor effects, fits the picture into the selected canvas, and draws camera and subtitle layers.
 
-- signs with the trusted `Panto Dev` certificate when `scripts/setup_signing.sh` has been run
-  (designated requirement: `identifier + certificate leaf`), and
-- otherwise resets the stale TCC entry when the cdhash changes, so at least the prompt reappears
-  instead of a dead toggle.
+AVAssetExportSession writes a temporary MP4 in the source folder, then moves it to an unused name after success. Cancellation cleans up the temporary output.
 
-## Distribution
+## Verification
 
-- `scripts/make_app.sh` → `build/Panto.app` (icon, Info.plist, signature).
-- `scripts/make_dmg.sh` → drag-to-Applications DMG, staged in a temp directory.
-- `.github/workflows/release.yml` → on a `v*` tag, build and attach `Panto.dmg` + `Panto.zip`.
-- `install.sh` → download, install to `/Applications`, strip quarantine.
-- `Casks/panto.rb` → Homebrew cask with a caveat about notarization.
+| Command | Coverage |
+| --- | --- |
+| `make selftest` | Synthetic media, camera bounds, preference migration, pause timing, separate and mixed audio, cancellation, editing, recovery and vertical output |
+| `make stress` | Accelerated 640 × 360 timelines of 1 h at 60 fps and 3 h at 2 fps, pointer events, zooms and sampled renders |
+| `make test` | XCTest zoom math suite with full Xcode |
+| `open -n -W --stdout "$PWD/build/window-test.log" build/Panto.app --args --window-selftest` | Real ScreenCaptureKit capture of a test panel and a cropped layer of the test process with audio and cursor disabled. Requires existing screen recording permission. |
 
-Notarization needs a Developer ID; the workflow already produces the artifacts, so it is a
-two-line change once a certificate exists.
+The stress check exercises timestamps, writer throughput and long timelines. Hardware qualification still requires continuous wall-clock capture with the intended displays, microphone, camera and disk.
+
+## Builds and updates
+
+`make app` packages the executable, localized resources and icon, using a local Panto Dev certificate when available and an ad-hoc signature otherwise. The build preserves existing privacy settings. `make dmg` verifies the staged app before creating the drag-to-Applications image.
+
+The standard updater checks the public GitHub Releases API on request. Automatic checks are opt-in and limited to once a day after a successful check. The user can open the release page.
+
+For a distribution build, set `PANTO_UPDATES=1`, `PANTO_FEED_URL` to the HTTPS appcast and `PANTO_UPDATE_KEY` to its public EdDSA key before building. The optional manifest uses Sparkle 2.10.1 and a separate build directory. Keep private signing keys outside the repository. Configure and test signed appcasts and archives following the [Sparkle documentation](https://sparkle-project.org/documentation/) before enabling a feed for users.
+
+`scripts/notarize.sh` is an explicit online release operation. It needs a Developer ID Application identity in `PANTO_SIGN_ID` and an existing notarytool keychain profile in `PANTO_NOTARY_PROFILE`. The script submits the zipped app and signed DMG to Apple, staples tickets and verifies them. It does not publish the release or appcast.

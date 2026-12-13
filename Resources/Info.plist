@@ -19,9 +19,13 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.6.0</string>
+    <string>0.7.0</string>
     <key>CFBundleVersion</key>
-    <string>11</string>
+    <string>12</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Panto records a separate camera video when you enable the camera overlay.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Panto transcribes the selected audio track locally on your Mac to create captions.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Panto records your voice for the voiceover track of screen recordings.</string>
     <key>LSMinimumSystemVersion</key>

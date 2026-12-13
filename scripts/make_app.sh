@@ -4,19 +4,27 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="$ROOT/build/Panto.app"
-BIN="$ROOT/.build/release/Panto"
+BUILD="$ROOT/.build"
+if [ "${PANTO_UPDATES:-0}" = "1" ]; then
+    : "${PANTO_UPDATE_KEY:?Set the public EdDSA update key}"
+    : "${PANTO_FEED_URL:?Set the signed HTTPS appcast URL}"
+    [[ "$PANTO_FEED_URL" == https://* ]] || exit 1
+    BUILD="$ROOT/.build/updates"
+fi
+BIN="$BUILD/release/Panto"
 
 echo "▸ building release binary"
-swift build -c release --package-path "$ROOT"
+swift build -c release --package-path "$ROOT" --scratch-path "$BUILD"
 
 echo "▸ assembling bundle"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Panto"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
+cp -R "$ROOT"/Resources/*.lproj "$APP/Contents/Resources/"
 
 echo "▸ drawing icon"
-"$APP/Contents/MacOS/Panto" --icon "$ROOT/build/icon-1024.png"
+"$BIN" --icon "$ROOT/build/icon-1024.png"
 ICONSET="$ROOT/build/AppIcon.iconset"
 rm -rf "$ICONSET"
 mkdir -p "$ICONSET"
@@ -40,51 +48,35 @@ iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
 echo "▸ signing"
 DEV_KEYCHAIN="$HOME/Library/Keychains/panto-dev.keychain-db"
-SIGN_MODE="adhoc"
-SIGNED=0
 SIGN_ID="${PANTO_SIGN_ID:-}"
 if [ -z "$SIGN_ID" ] && [ -f "$DEV_KEYCHAIN" ] && security find-identity -v -p codesigning "$DEV_KEYCHAIN" 2>/dev/null | grep "Panto Dev" | grep -qv CSSMERR; then
     SIGN_ID="Panto Dev"
-fi
-if [ -n "$SIGN_ID" ]; then
-    # codesign only searches keychains in the user's search list.
-    KEYCHAINS=$(security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"$//')
-    if ! echo "$KEYCHAINS" | grep -q "panto-dev.keychain-db"; then
-        security list-keychains -d user -s "$DEV_KEYCHAIN" $KEYCHAINS
-    fi
     security unlock-keychain -p panto-dev "$DEV_KEYCHAIN" >/dev/null 2>&1 || true
 fi
-if [ -n "$SIGN_ID" ]; then
-    if codesign --force --deep --sign "$SIGN_ID" --keychain "$DEV_KEYCHAIN" "$APP" 2>/dev/null; then
-        SIGNED=1
-        SIGN_MODE="certificate"
-        echo "  identity: $SIGN_ID"
-    else
-        echo "  warning: could not sign with $PANTO_SIGN_ID, falling back to ad-hoc"
-    fi
+SIGN_ID="${SIGN_ID:--}"
+OPTIONS=(--force --sign "$SIGN_ID")
+if [[ "$SIGN_ID" == "Developer ID Application:"* ]]; then
+    OPTIONS+=(--options runtime --timestamp)
 fi
-if [ "$SIGNED" = 0 ]; then
-    codesign --force --deep --sign - "$APP"
-    echo "  identity: ad-hoc (permission resets when the binary changes)"
+if [ "${PANTO_UPDATES:-0}" = "1" ]; then
+    PLIST="$APP/Contents/Info.plist"
+    plutil -insert SUFeedURL -string "$PANTO_FEED_URL" "$PLIST"
+    plutil -insert SUPublicEDKey -string "$PANTO_UPDATE_KEY" "$PLIST"
+    plutil -insert SURequireSignedFeed -bool YES "$PLIST"
+    plutil -insert SUEnableAutomaticChecks -bool NO "$PLIST"
+    mkdir -p "$APP/Contents/Frameworks"
+    FRAMEWORK="$APP/Contents/Frameworks/Sparkle.framework"
+    ditto "$BUILD/release/Sparkle.framework" "$FRAMEWORK"
+    for component in "$FRAMEWORK"/Versions/B/XPCServices/*.xpc "$FRAMEWORK"/Versions/B/Autoupdate "$FRAMEWORK"/Versions/B/Updater.app "$FRAMEWORK"; do
+        codesign "${OPTIONS[@]}" "$component"
+    done
 fi
+if [[ "$SIGN_ID" == "Developer ID Application:"* ]]; then
+    OPTIONS+=(--entitlements "$ROOT/Resources/Panto.entitlements")
+fi
+codesign "${OPTIONS[@]}" "$APP"
+echo "  identity: $SIGN_ID"
 
-# macOS ties Screen Recording to the binary's code hash. Ad-hoc builds get a new
-# hash on every rebuild, which silently invalidates the old grant. Detect it and
-# clear the stale entry so the system prompt can appear again.
-NEW_HASH=$(codesign -dv --verbose=4 "$APP" 2>&1 | awk -F= '/^CDHash=/{print $2}')
-STATE="$ROOT/build/.last-signing"
-CURRENT="$SIGN_MODE:$NEW_HASH"
-if [ -f "$STATE" ]; then
-    PREVIOUS=$(cat "$STATE")
-    if [ "$PREVIOUS" != "$CURRENT" ]; then
-        PREVIOUS_MODE=${PREVIOUS%%:*}
-        if [ "$PREVIOUS_MODE" != "$SIGN_MODE" ] || [ "$SIGN_MODE" = "adhoc" ]; then
-            echo "▸ signature changed → resetting stale screen-recording permission"
-            tccutil reset ScreenCapture app.panto.recorder >/dev/null 2>&1 || true
-            tccutil reset Microphone app.panto.recorder >/dev/null 2>&1 || true
-        fi
-    fi
-fi
-echo "$CURRENT" > "$STATE"
-
+# Never reset the user's privacy permissions during a build.
+codesign --verify --strict "$APP"
 echo "▸ done: $APP"

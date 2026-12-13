@@ -13,9 +13,8 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
 cp -R "$APP" "$STAGE/Panto.app"
-# Distribution builds are ad-hoc signed: Gatekeeper treats that as a normal
-# "unidentified developer" app, which users can open with right-click → Open.
-codesign --force --deep --sign - "$STAGE/Panto.app" >/dev/null 2>&1 || true
+# Preserve the bundle identity and any notarization ticket.
+codesign --verify --deep --strict "$STAGE/Panto.app"
 ln -s /Applications "$STAGE/Applications"
 
 cat > "$STAGE/Read me.txt" <<'TXT'
@@ -24,14 +23,10 @@ Panto — install
 
 1. Drag Panto.app into the Applications folder.
 
-2. First launch: right-click Panto → Open → Open.
-   (Panto is open source and not notarized, so macOS asks once.)
+2. Open Panto and allow Screen Recording when prompted. If macOS cannot
+   verify the developer, use a notarized release or build from source.
 
-   If macOS says the app is damaged, open Terminal and run:
-   xattr -dr com.apple.quarantine /Applications/Panto.app
-
-3. Grant Screen Recording (and Microphone for voiceover), then quit Panto
-   and open it again — macOS applies the permissions on the next launch.
+3. Enable the microphone or camera only when needed.
 
 Source, issues, updates: https://github.com/AbayAtazhan/panto
 TXT

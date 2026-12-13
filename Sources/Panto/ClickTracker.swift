@@ -1,81 +1,118 @@
 import AppKit
-import CoreGraphics
 
 struct RawClick {
     let host: CFTimeInterval
     let x: Double
     let y: Double
+
+    init?(point: CGPoint, frame: CGRect, host: CFTimeInterval = CACurrentMediaTime()) {
+        guard frame.width > 1, frame.height > 1, frame.contains(point) else { return nil }
+        self.host = host
+        x = (point.x - frame.minX) / frame.width
+        y = (frame.maxY - point.y) / frame.height
+    }
 }
 
-/// Tracks clicks globally. Uses an event monitor when Accessibility is granted;
-/// otherwise falls back to detecting where the pointer rests (no permissions).
+/// The screen, camera, microphone and mouse all use host-clock timestamps.
+struct CaptureClock {
+    private(set) var pausedAt: Double?
+    private var removed = 0.0
+    private var resumedAt = -Double.infinity
+
+    mutating func setPaused(_ value: Bool, at host: Double) {
+        if value, pausedAt == nil { pausedAt = host }
+        if !value, let start = pausedAt {
+            removed += max(0, host - start)
+            resumedAt = host
+            pausedAt = nil
+        }
+    }
+
+    func timestamp(_ host: Double) -> Double? {
+        guard pausedAt == nil, host >= resumedAt else { return nil }
+        return host - removed
+    }
+
+    func end(_ host: Double) -> Double { (pausedAt ?? host) - removed }
+}
+
+@MainActor
 final class ClickTracker {
-    private let screenFrame: CGRect
+    private(set) var frame: CGRect
+    private let windowID: CGWindowID?
+    private let editable: Bool
     private var monitor: Any?
     private var timer: Timer?
-    private var events: [RawClick] = []
-    private var lastPoint: CGPoint = .zero
-    private var stillSince: CFTimeInterval = 0
-    private var emittedDwell = false
-    private let lock = NSLock()
+    private var clock = CaptureClock()
+    private var lastRefresh = 0.0
+    private(set) var events: [RawClick] = []
+    private(set) var samples: [PointerSample] = []
+    private var lastInside: RawClick?
 
-    init(screenFrame: CGRect) {
-        self.screenFrame = screenFrame
+    init(screenFrame: CGRect, windowID: CGWindowID?, editable: Bool) {
+        frame = screenFrame
+        self.windowID = windowID
+        self.editable = editable
+    }
+
+    func setPaused(_ paused: Bool, at time: Double) {
+        clock.setPaused(paused, at: time)
+        if !paused { sample() }
+    }
+
+    func manual() -> RawClick? {
+        guard let time = clock.timestamp(CACurrentMediaTime()) else { return nil }
+        if let lastInside, time - lastInside.host < 2.5 {
+            return RawClick(point: CGPoint(x: frame.minX + lastInside.x * frame.width,
+                                           y: frame.maxY - lastInside.y * frame.height), frame: frame, host: time)
+        }
+        return RawClick(point: frame.centerPoint, frame: frame, host: time)
     }
 
     func start() {
-        lastPoint = NSEvent.mouseLocation
-        stillSince = CACurrentMediaTime()
+        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.sample(clicked: true)
+        }
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sample() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        sample()
+    }
 
-        if AXIsProcessTrusted() {
-            monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-                self?.record(NSEvent.mouseLocation)
+    private func sample(clicked: Bool = false) {
+        let now = CACurrentMediaTime()
+        guard let time = clock.timestamp(now) else { return }
+        if let windowID, now - lastRefresh > 0.15 {
+            lastRefresh = now
+            if let entries = CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID) as? [[String: Any]],
+               let rect = entries.first?[kCGWindowBounds as String] as? [String: Any],
+               let bounds = CGRect(dictionaryRepresentation: rect as CFDictionary) {
+                frame = CaptureTarget.appKitFrame(bounds)
             }
         }
-
-        if monitor == nil {
-            let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-                self?.poll()
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            self.timer = timer
+        let point = NSEvent.mouseLocation
+        let onHUD = NSApp.windows.contains { $0.isVisible && $0.level >= .statusBar && $0.frame.contains(point) }
+        guard !onHUD, let click = RawClick(point: point, frame: frame, host: time) else {
+            if samples.last?.visible == true { samples.append(PointerSample(t: time, x: 0, y: 0, visible: false)) }
+            return
         }
+        lastInside = click
+        if clicked { events.append(click) }
+        guard editable else { return }
+        if !clicked, let last = samples.last, last.visible, last.x == click.x, last.y == click.y { return }
+        samples.append(PointerSample(t: time, x: click.x, y: click.y, click: clicked))
     }
 
     func stop() {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-        }
         timer?.invalidate()
-        monitor = nil
         timer = nil
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
     }
+}
 
-    func rawEvents() -> [RawClick] {
-        lock.lock()
-        defer { lock.unlock() }
-        return events
-    }
-
-    private func record(_ point: CGPoint) {
-        guard screenFrame.width > 1, screenFrame.height > 1, screenFrame.contains(point) else { return }
-        let x = (point.x - screenFrame.minX) / screenFrame.width
-        let y = (screenFrame.maxY - point.y) / screenFrame.height
-        lock.lock()
-        events.append(RawClick(host: CACurrentMediaTime(), x: x, y: y))
-        lock.unlock()
-    }
-
-    private func poll() {
-        let now = CACurrentMediaTime()
-        let point = NSEvent.mouseLocation
-        if hypot(point.x - lastPoint.x, point.y - lastPoint.y) > 4 {
-            lastPoint = point
-            stillSince = now
-            emittedDwell = false
-        } else if now - stillSince > 0.55, !emittedDwell {
-            emittedDwell = true
-            record(point)
-        }
-    }
+private extension CGRect {
+    var centerPoint: CGPoint { CGPoint(x: midX, y: midY) }
 }

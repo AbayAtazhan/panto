@@ -12,16 +12,20 @@ enum Screenshot {
             app.applicationIconImage = image
         }
 
-        let settings = AppSettings()
+        let suite = "panto.screenshot.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
         let state = AppState(settings: settings)
         state.refreshEnvironment()
 
         let root = ContentView()
             .environmentObject(state)
             .environmentObject(settings)
+            .environment(\.controlActiveState, .key)
         let hosting = NSHostingView(rootView: root)
         let fitting = hosting.fittingSize
-        let size = NSSize(width: max(fitting.width, 480), height: max(fitting.height, 600))
+        let size = fitting
         hosting.frame = NSRect(origin: .zero, size: size)
 
         let window = NSWindow(
@@ -30,6 +34,9 @@ enum Screenshot {
             backing: .buffered,
             defer: false
         )
+        if let style = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") {
+            window.appearance = NSAppearance(named: style == "Light" ? .aqua : .darkAqua)
+        }
         window.isOpaque = false
         window.backgroundColor = .clear
         window.contentView = hosting

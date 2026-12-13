@@ -24,68 +24,57 @@ enum IconGen {
         NSColor.clear.setFill()
         canvas.fill()
 
-        let squircle = NSBezierPath(
-            roundedRect: canvas.insetBy(dx: 52, dy: 52),
-            xRadius: 232,
-            yRadius: 232
-        )
-        squircle.addClip()
+        let tile = NSBezierPath(roundedRect: canvas.insetBy(dx: 91, dy: 91), xRadius: 194, yRadius: 194)
+        let shadow = NSShadow()
+        shadow.shadowBlurRadius = 24
+        shadow.shadowOffset = NSSize(width: 0, height: -12)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
+        NSGraphicsContext.saveGraphicsState()
+        shadow.set()
+        NSColor.black.setFill()
+        tile.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        tile.addClip()
+        NSGradient(colors: [
+            NSColor(srgbRed: 0.21, green: 0.78, blue: 1, alpha: 1),
+            NSColor(srgbRed: 0.25, green: 0.34, blue: 1, alpha: 1),
+            NSColor(srgbRed: 0.33, green: 0.06, blue: 0.72, alpha: 1)
+        ])?.draw(in: tile, angle: -59)
+        let glow = NSBezierPath(ovalIn: NSRect(x: -340, y: 378, width: 1570, height: 890))
+        NSGradient(colors: [.white.withAlphaComponent(0.02), .white.withAlphaComponent(0.21)])?.draw(in: glow, angle: -84)
+        NSColor.white.withAlphaComponent(0.4).setStroke()
+        tile.lineWidth = 12
+        tile.stroke()
 
-        let gradient = NSGradient(colors: [
-            NSColor(calibratedRed: 0.37, green: 0.24, blue: 0.96, alpha: 1),
-            NSColor(calibratedRed: 0.08, green: 0.03, blue: 0.22, alpha: 1)
-        ])
-        gradient?.draw(in: canvas, angle: -68)
-
-        // Screen outline.
-        let screen = NSRect(x: 168, y: 268, width: 688, height: 468)
-        let screenPath = NSBezierPath(roundedRect: screen, xRadius: 46, yRadius: 46)
-        NSColor.white.withAlphaComponent(0.13).setFill()
-        screenPath.fill()
-        NSColor.white.withAlphaComponent(0.92).setStroke()
-        screenPath.lineWidth = 24
-        screenPath.stroke()
-
-        // Play triangle inside the screen.
-        let play = NSBezierPath()
-        play.move(to: NSPoint(x: 372, y: 610))
-        play.line(to: NSPoint(x: 372, y: 394))
-        play.line(to: NSPoint(x: 556, y: 502))
-        play.close()
-        NSColor.white.withAlphaComponent(0.95).setFill()
-        play.fill()
-
-        // Zoom handle.
-        let handle = NSBezierPath()
-        handle.move(to: NSPoint(x: 738, y: 366))
-        handle.line(to: NSPoint(x: 884, y: 220))
-        handle.lineWidth = 86
-        handle.lineCapStyle = .round
-        NSColor.white.setStroke()
-        handle.stroke()
-
-        // Lens.
-        let lensRect = NSRect(x: 526, y: 300, width: 380, height: 380)
-        NSColor(calibratedRed: 0.78, green: 0.95, blue: 0.28, alpha: 1).setFill()
-        NSBezierPath(ovalIn: lensRect).fill()
-        NSColor.white.setStroke()
-        let lens = NSBezierPath(ovalIn: lensRect)
-        lens.lineWidth = 44
-        lens.stroke()
-
-        // Cursor inside the lens.
-        let cursor = NSBezierPath()
-        cursor.move(to: NSPoint(x: 682, y: 540))
-        cursor.line(to: NSPoint(x: 682, y: 424))
-        cursor.line(to: NSPoint(x: 704, y: 450))
-        cursor.line(to: NSPoint(x: 722, y: 412))
-        cursor.line(to: NSPoint(x: 740, y: 422))
-        cursor.line(to: NSPoint(x: 720, y: 460))
-        cursor.line(to: NSPoint(x: 752, y: 462))
-        cursor.close()
-        NSColor(calibratedRed: 0.10, green: 0.05, blue: 0.25, alpha: 1).setFill()
-        cursor.fill()
-
+        NSGraphicsContext.saveGraphicsState()
+        shadow.shadowBlurRadius = 16
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.23)
+        shadow.set()
+        for x in [-1.0, 1.0] {
+            for y in [-1.0, 1.0] {
+                let bracket = NSBezierPath()
+                bracket.move(to: NSPoint(x: 512 + x * 120, y: 512 + y * 226))
+                bracket.line(to: NSPoint(x: 512 + x * 198, y: 512 + y * 226))
+                bracket.curve(to: NSPoint(x: 512 + x * 278, y: 512 + y * 146),
+                              controlPoint1: NSPoint(x: 512 + x * 246, y: 512 + y * 226),
+                              controlPoint2: NSPoint(x: 512 + x * 278, y: 512 + y * 194))
+                bracket.line(to: NSPoint(x: 512 + x * 278, y: 512 + y * 82))
+                bracket.lineWidth = 54
+                bracket.lineCapStyle = .round
+                NSColor.white.setStroke()
+                bracket.stroke()
+            }
+        }
+        let lens = NSBezierPath(ovalIn: canvas.insetBy(dx: 353, dy: 353))
+        NSColor.white.setFill()
+        lens.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        let center = NSBezierPath(ovalIn: canvas.insetBy(dx: 385, dy: 385))
+        NSGradient(colors: [
+            NSColor(srgbRed: 1, green: 0.57, blue: 0.43, alpha: 1),
+            NSColor(srgbRed: 1, green: 0.14, blue: 0.26, alpha: 1),
+            NSColor(srgbRed: 0.85, green: 0.04, blue: 0.27, alpha: 1)
+        ])?.draw(in: center, angle: -65)
         NSGraphicsContext.restoreGraphicsState()
 
         guard let data = representation.representation(using: .png, properties: [:]) else { return }

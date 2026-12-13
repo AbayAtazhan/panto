@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import ScreenCaptureKit
 
 /// Builds a synthetic "screen recording" so the zoom pipeline can be tested
 /// (and demoed) without screen-recording permissions.
@@ -37,6 +38,7 @@ enum SyntheticVideo {
         let frames = Int(seconds * Double(fps))
         for frame in 0..<frames {
             while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing else { throw writer.error ?? RendererError.noVideoTrack }
                 Thread.sleep(forTimeInterval: 0.002)
             }
             guard let pool = adaptor.pixelBufferPool else { continue }
@@ -245,8 +247,7 @@ enum SyntheticVideo {
 
 enum SelfTest {
     static func run() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("panto-selftest", isDirectory: true)
-        try? FileManager.default.removeItem(at: directory)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("panto-selftest-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
         let raw = directory.appendingPathComponent("raw.mov")
@@ -266,14 +267,22 @@ enum SelfTest {
 
         let frames = directory.appendingPathComponent("frames", isDirectory: true)
         try FileManager.default.createDirectory(at: frames, withIntermediateDirectories: true)
-        try Frames.save(from: output, times: [1.0, 2.3, 5.3], to: frames)
+        try await Frames.save(from: output, times: [1.0, 2.3, 5.3], to: frames)
         print("• frames: \(frames.path)")
+        print("• checking camera bounds, editing, preview and export…")
+        try validateCamera()
+        try validateSettings()
+        try await validateEditor(raw: raw, shots: shots)
+        let preview = try await Renderer.prepare(input: raw, plan: EditPlan(shots: shots, zoom: 2), metadata: RecordingMetadata()).video
+        try check(preview.renderSize == CGSize(width: 1280, height: 800), "preview size")
+        try await validateCapture(in: directory)
+        try await validateStudio(raw: raw, shots: shots)
         print("OK")
     }
 }
 
 enum Frames {
-    static func save(from url: URL, times: [Double], to directory: URL) throws {
+    static func save(from url: URL, times: [Double], to directory: URL) async throws {
         let asset = AVURLAsset(url: url)
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
@@ -281,10 +290,339 @@ enum Frames {
         generator.requestedTimeToleranceAfter = .zero
 
         for time in times {
-            let image = try generator.copyCGImage(at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil)
+            let image = try await generator.image(at: CMTime(seconds: time, preferredTimescale: 600)).image
             let representation = NSBitmapImageRep(cgImage: image)
             guard let data = representation.representation(using: .png, properties: [:]) else { continue }
             try data.write(to: directory.appendingPathComponent(String(format: "frame-%.1f.png", time)))
         }
+    }
+}
+
+extension SelfTest {
+    private static func check(_ condition: Bool, _ label: String) throws {
+        if !condition { throw RendererError.exportFailed("Self-test failed: \(label)") }
+    }
+
+    private static func validateSettings() throws {
+        let suite = "panto.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        for option in [AppSettings.Controls.floating, .notch, .menu] {
+            settings.controls = option
+            try check(AppSettings(defaults: defaults).controls == option, "saved controls")
+        }
+        settings.hotKey = HotKeyCombo(keyCode: 6, modifiers: 0, label: "Z")
+        settings.editable = false
+        settings.countdownEnabled = false
+        settings.clean = false
+        settings.details = false
+        settings.zoom = 99
+        let restored = AppSettings(defaults: defaults)
+        try check(!restored.editable && !restored.countdownEnabled && !restored.clean && !restored.details, "recorder preferences")
+        try check(restored.hotKey == .fallback && restored.zoom == 3, "invalid preferences")
+    }
+
+    private static func validateCamera() throws {
+        let events = [ZoomEvent(t: 1, x: 0.2, y: 0.2), ZoomEvent(t: 1.4, x: 0.22, y: 0.21),
+                      ZoomEvent(t: 6, x: 0.8, y: 0.8)]
+        let merged = ZoomMath.shots(from: events)
+        try check(merged.count == 2 && merged[0].end > 2, "click grouping")
+        try check(ZoomMath.state(at: 4, shots: merged, maxZoom: 2).scale == 1, "idle camera")
+        try check(ZoomMath.state(at: 1.5, shots: merged, maxZoom: 2.4).scale == 2.4, "peak zoom")
+        try check(ZoomMath.smoothstep(-3) == 0 && ZoomMath.smoothstep(4) == 1 && ZoomMath.smoothstep(0.5) == 0.5, "smoothstep")
+        let bounds = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        var camera = ZoomCamera()
+        for index in 0...240 {
+            let scale = 1 + 2 * ZoomMath.weight(at: Double(index) / 60, start: 1, end: 3, fade: 0.32)
+            let matrix = camera.advance(scale: scale, x: index < 120 ? 0 : 1, y: 1, size: bounds.size)
+            try check(bounds.applying(matrix).contains(bounds.insetBy(dx: 0.001, dy: 0.001)), "camera exposed an edge")
+        }
+        let screen = CGRect(x: -900, y: 40, width: 900, height: 600)
+        let click = RawClick(point: CGPoint(x: -450, y: 490), frame: screen, host: 100.95)!
+        try check(click.x == 0.5 && click.y == 0.25, "display origin")
+        let shots = ZoomMath.timeline(clicks: [click], manual: [click], start: 100, duration: 1)
+        try check(shots.count == 2 && shots.allSatisfy { $0.end == 1 }, "end of timeline")
+    }
+
+    @MainActor
+    private static func validateEditor(raw: URL, shots: [ZoomShot]) throws {
+        let result = Recorder.Result(url: raw, shots: shots, duration: 8, hasSystemAudio: false,
+                                     hasMicrophone: false, width: 1280, height: 800)
+        let model = EditorModel(result: result, zoom: 2)
+        model.addShot(at: CGPoint(x: 0.25, y: 0.6))
+        try check(model.shots.count == 3 && model.selected == 0, "add and select")
+        model.deleteSelected()
+        try check(model.shots == shots, "delete")
+        model.undo()
+        try check(model.shots.count == 3, "undo")
+        model.redo()
+        try check(model.shots == shots, "redo")
+        model.moveShot(0, to: 20)
+        try check(model.shots[0].end == 8, "drag past end")
+        model.close()
+    }
+
+    // Exercise the actual HEVC writer and both AAC inputs without capturing
+    // anything from the desktop or asking for device access.
+    private static func validateCapture(in directory: URL) async throws {
+        print("• checking static frames, two audio inputs and export without zoom…")
+        let config = SCStreamConfiguration()
+        config.width = 640
+        config.height = 360
+        config.captureMicrophone = true
+        config.capturesAudio = true
+        let url = directory.appendingPathComponent("static.mov")
+        let output = try CaptureOutput(url: url, configuration: config)
+        try output.queue.sync {
+            var frame: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 640, 360, kCVPixelFormatType_32BGRA, nil, &frame)
+            guard let frame else { throw RendererError.noVideoTrack }
+            CVPixelBufferLockBaseAddress(frame, [])
+            memset(CVPixelBufferGetBaseAddress(frame), 96, CVPixelBufferGetDataSize(frame))
+            CVPixelBufferUnlockBaseAddress(frame, [])
+            output.appendFrame(frame, at: CMTime(seconds: 100, preferredTimescale: 600))
+        }
+        for index in 0..<30 {
+            if index == 5 { output.setPaused(true, at: 100.5) }
+            if index == 25 { output.setPaused(false, at: 102.5) }
+            try output.queue.sync {
+                let pts = CMTime(value: Int64(4_800_000 + index * 4800), timescale: 48_000)
+                try output.appendAudio(audio(channels: 2, pts: pts), microphone: false)
+                try output.appendAudio(audio(channels: 1, pts: pts), microphone: true)
+            }
+        }
+        let result = try await output.finish(at: 103, clicks: [], manual: [],
+            path: [PointerSample(t: 99.95, x: 0.2, y: 0.3, click: true)])
+        try check(result.metadata.path == [PointerSample(t: 0, x: 0.2, y: 0.3)], "initial cursor without phantom click")
+        try check(result.hasSystemAudio && result.hasMicrophone, "missing audio")
+        let raw = AVURLAsset(url: result.url)
+        let tracks = try await raw.loadTracks(withMediaType: .audio)
+        try check(tracks.count == 2, "separate audio tracks")
+        for track in tracks {
+            try check(abs(try await track.load(.timeRange).duration.seconds - 1) < 0.05, "pause audio timing")
+        }
+        try check(abs(try await raw.load(.duration).seconds - 1) < 0.05, "static frame duration")
+        let existing = url.deletingPathExtension().appendingPathExtension("mp4")
+        let sentinel = Data("keep".utf8)
+        try sentinel.write(to: existing)
+        let rendered = try await Renderer.render(input: url, shots: [], zoom: 2)
+        try check(rendered != url && rendered.pathExtension == "mp4", "unzoomed export")
+        try check(try Data(contentsOf: existing) == sentinel, "overwrote existing export")
+        let movie = AVURLAsset(url: rendered)
+        try check(try await movie.loadTracks(withMediaType: .audio).count == 1, "mixed audio")
+        try check(abs(try await movie.load(.duration).seconds - 1) < 0.05, "export duration")
+        let cancelled = Task { try await Renderer.render(input: url, shots: [], zoom: 2) }
+        cancelled.cancel()
+        do {
+            _ = try await cancelled.value
+            throw RendererError.exportFailed("cancelled export completed")
+        } catch is CancellationError {}
+    }
+
+    private static func audio(channels: AVAudioChannelCount, pts: CMTime) throws -> CMSampleBuffer {
+        let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: channels)!
+        let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800)!
+        pcm.frameLength = 4800
+        for channel in 0..<Int(channels) {
+            for n in 0..<4800 {
+                pcm.floatChannelData![channel][n] = 0.15 * sin(Float(n) * .pi * Float(channels) / 60)
+            }
+        }
+        var sample: CMSampleBuffer?
+        let code = CMAudioSampleBufferCreateWithPacketDescriptions(
+            allocator: nil, dataBuffer: nil, dataReady: false, makeDataReadyCallback: nil,
+            refcon: nil, formatDescription: format.formatDescription, sampleCount: 4800,
+            presentationTimeStamp: pts, packetDescriptions: nil, sampleBufferOut: &sample)
+        guard code == noErr, let sample else { throw RendererError.exportFailed("audio buffer") }
+        try sample.setDataBuffer(fromAudioBufferList: pcm.audioBufferList)
+        return sample
+    }
+}
+
+extension SelfTest {
+    /// Optional integration test. Capture only a synthetic window owned by this
+    /// process. Never request access or fall back to capturing a whole display.
+    @MainActor
+    static func windowCapture() async throws {
+        guard CGPreflightScreenCaptureAccess() else {
+            throw Recorder.RecorderError.captureFailed("This test requires existing Screen Recording access.")
+        }
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let panel = NSPanel(contentRect: NSRect(x: 40, y: 80, width: 480, height: 270),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = true
+        panel.hasShadow = false
+        panel.backgroundColor = .systemIndigo
+        let label = NSTextField(labelWithString: "Panto  •  Video test")
+        label.font = .systemFont(ofSize: 24, weight: .semibold)
+        label.textColor = .white
+        label.sizeToFit()
+        label.setFrameOrigin(NSPoint(x: 100, y: 120))
+        panel.contentView?.addSubview(label)
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(250))
+        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        guard let window = content.windows.first(where: {
+            $0.windowID == CGWindowID(panel.windowNumber) && $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier
+        }) else { throw Recorder.RecorderError.noDisplay }
+        guard let displayID = panel.screen?.pantoDisplayID else { throw Recorder.RecorderError.noDisplay }
+        let choice = CaptureChoice(pid: ProcessInfo.processInfo.processIdentifier, windowID: window.windowID, name: "Test")
+        let source = try await CaptureTarget(mode: .window, choice: choice).resolve(displayID: displayID)
+        try await testStream(filter: source.filter, configuration: source.configuration, panel: panel)
+        // Crop the test process's own layer. Never pass a display-wide filter to SCStream.
+        guard let screen = panel.screen else { throw Recorder.RecorderError.noDisplay }
+        let crop = CGRect(x: panel.frame.minX - screen.frame.minX + 16, y: screen.frame.maxY - panel.frame.maxY + 16,
+                          width: 400, height: 224)
+        let region = try await CaptureTarget(mode: .area, area: crop).resolve(displayID: displayID)
+        let process = CaptureChoice(pid: ProcessInfo.processInfo.processIdentifier, windowID: nil, name: "Test")
+        let isolated = try await CaptureTarget(mode: .application, choice: process).resolve(displayID: displayID)
+        try check(region.configuration.sourceRect == crop, "source rectangle")
+        try check(region.frame.minX == panel.frame.minX + 16 && region.frame.maxY == panel.frame.maxY - 16, "pointer rectangle")
+        panel.backgroundColor = .systemIndigo
+        print("• application filter with isolated region")
+        try await testStream(filter: isolated.filter, configuration: region.configuration, panel: panel)
+    }
+
+    @MainActor
+    private static func testStream(filter: SCContentFilter, configuration config: SCStreamConfiguration, panel: NSPanel) async throws {
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.showsCursor = false
+        config.capturesAudio = false
+        config.captureMicrophone = false
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("panto-window-\(UUID().uuidString).mov")
+        let output = try CaptureOutput(url: url, configuration: config)
+        let stream = SCStream(filter: filter, configuration: config, delegate: output)
+        try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: output.queue)
+        try await stream.startCapture()
+        try await Task.sleep(for: .milliseconds(500))
+        output.setPaused(true, at: CACurrentMediaTime())
+        panel.backgroundColor = .systemRed
+        try await Task.sleep(for: .milliseconds(650))
+        panel.backgroundColor = .systemBlue
+        try await Task.sleep(for: .milliseconds(200))
+        output.setPaused(false, at: CACurrentMediaTime())
+        try await Task.sleep(for: .seconds(1))
+        let stop = CACurrentMediaTime()
+        try await stream.stopCapture()
+        let result = try await output.finish(at: stop, clicks: [], manual: [])
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration).seconds
+        try check((1.0...1.95).contains(duration), "real capture duration \(duration)")
+        try check(abs(duration - result.duration) < 0.1, "editor duration")
+        let videos = try await asset.loadTracks(withMediaType: .video)
+        guard let video = videos.first else { throw RendererError.noVideoTrack }
+        let size = try await video.load(.naturalSize)
+        try check(Int(size.width) == config.width && Int(size.height) == config.height, "stream size")
+        try check(try await asset.loadTracks(withMediaType: .audio).isEmpty, "unexpected audio")
+        print("OK • \(duration)s • \(url.path)")
+    }
+}
+
+extension SelfTest {
+    static func stress() async throws {
+        for (seconds, fps) in [(3600, 60), (10800, 2)] {
+            let config = SCStreamConfiguration()
+            config.width = 640
+            config.height = 360
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("panto-long-\(UUID()).mov")
+            defer { try? FileManager.default.removeItem(at: url) }
+            let output = try CaptureOutput(url: url, configuration: config)
+            var buffers = [CVPixelBuffer]()
+            for pixel in [44, 125, 190, 233] {
+                var buffer: CVPixelBuffer?
+                CVPixelBufferCreate(nil, 640, 360, kCVPixelFormatType_32BGRA, nil, &buffer)
+                guard let buffer else { throw RendererError.noVideoTrack }
+                CVPixelBufferLockBaseAddress(buffer, [])
+                memset(CVPixelBufferGetBaseAddress(buffer), Int32(pixel), CVPixelBufferGetDataSize(buffer))
+                CVPixelBufferUnlockBaseAddress(buffer, [])
+                buffers.append(buffer)
+            }
+            print("• accelerated \(seconds)s HEVC at \(fps) fps")
+            for i in 0..<(seconds * fps) {
+                var attempts = 0
+                while !output.readyForTestFrame {
+                    try await Task.sleep(for: .milliseconds(1))
+                    attempts += 1
+                    if attempts > 8000 { throw RendererError.exportFailed("encoder stalled") }
+                }
+                output.queue.sync {
+                    let time = CMTime(value: Int64(i), timescale: Int32(fps))
+                    output.appendFrame(buffers[(i / fps) % 4], at: time)
+                }
+                if i % (fps * 900) == 0 { print("  \(i / fps)s") }
+            }
+            let points = (0..<(seconds * 30)).map { i in
+                PointerSample(t: Double(i) / 30, x: sin(Double(i) * 0.02) * 0.45 + 0.5, y: 0.5, click: i % 120 == 0)
+            }
+            let result = try await output.finish(at: Double(seconds), clicks: [], manual: [], path: points)
+            let asset = AVURLAsset(url: url)
+            try check(abs(try await asset.load(.duration).seconds - Double(seconds)) < 0.1, "long movie duration")
+            let shots = points.filter(\.click).map { ZoomShot(start: $0.t, end: $0.t + 1.5, x: $0.x, y: $0.y) }
+            let movie = try await Renderer.prepare(input: url, plan: EditPlan(shots: shots, zoom: 2), metadata: result.metadata)
+            let images = AVAssetImageGenerator(asset: movie.asset)
+            images.videoComposition = movie.video
+            for t in [1, seconds / 2, seconds - 1] {
+                let frame = try await images.image(at: CMTime(value: Int64(t), timescale: 1))
+                try check(frame.image.width == 640, "long render")
+            }
+            print("OK • \(seconds * fps) frames supplied, \(points.count) pointer events, \(shots.count) zooms")
+        }
+    }
+}
+
+extension SelfTest {
+    @MainActor
+    private static func validateStudio(raw: URL, shots: [ZoomShot]) async throws {
+        print("• testing recovery, cursor, camera overlay, cuts and vertical export…")
+        let metadata = RecordingMetadata(path: [
+            PointerSample(t: 0, x: 0.3, y: 0.5),
+            PointerSample(t: 1.5, x: 0.4, y: 0.6, click: true),
+            PointerSample(t: 1.54, x: 0.46, y: 0.6)
+        ], cameraFile: raw.lastPathComponent, cameraOffset: 0.25)
+        let result = Recorder.Result(url: raw, shots: shots, duration: 8, hasSystemAudio: false,
+            hasMicrophone: false, width: 1280, height: 800, metadata: metadata)
+        let store = ProjectStore(directory: raw.deletingLastPathComponent().appendingPathComponent("Projects"))
+        let model = EditorModel(result: result, zoom: 2, store: store)
+        model.plan.shots[0].strength = 2.8
+        model.removeRange(0, 1)
+        model.removeRange(2, 3)
+        model.removeRange(2.5, 6)
+        model.removeRange(7, 8)
+        try check(model.cuts.length == 2 && model.cuts.sourceTime(1) == 6, "overlapping cuts")
+        model.undo()
+        try check(model.cuts.length == 3, "undo cut")
+        model.redo()
+        model.plan.inset = 0.07
+        model.plan.corner = 0.05
+        model.plan.background = .ocean
+        model.plan.preset = .portrait
+        model.plan.captions = [Caption(span: Span(start: 1, end: 1.95), text: "你好，世界 · Привет · Panto")]
+        try await Task.sleep(for: .milliseconds(560))
+        guard let saved = try store.load(raw) else { throw RendererError.exportFailed("no project") }
+        try check(saved.0.edits == model.plan && saved.1.path == metadata.path, "autosave")
+        let restored = EditorModel(result: result, zoom: 1.5, store: store, saved: saved)
+        try check(restored.plan == model.plan, "restore project")
+        let output = try await Renderer.render(input: raw, plan: restored.plan, metadata: restored.metadata)
+        let movie = AVURLAsset(url: output)
+        try check(abs(try await movie.load(.duration).seconds - 2) < 0.04, "cut duration")
+        let tracks = try await movie.loadTracks(withMediaType: .video)
+        try check(try await tracks[0].load(.naturalSize) == CGSize(width: 1080, height: 1920), "portrait output")
+        print("• portrait: \(output.path)")
+        try await Frames.save(from: output, times: [0.55, 1.5], to: raw.deletingLastPathComponent())
+        let cuts = CutList(duration: 8, cuts: model.plan.cuts)
+        try check(cuts.sourceTime(cuts.outputTime(6.2)) == 6.2, "time conversion")
+        restored.close()
+        model.close()
+        var clock = CaptureClock()
+        clock.setPaused(true, at: 1)
+        try check(clock.timestamp(1.5) == nil && clock.end(10) == 1, "paused")
+        clock.setPaused(false, at: 10)
+        try check(clock.timestamp(9) == nil && clock.timestamp(11) == 2, "resume")
+        clock.setPaused(true, at: 12)
+        clock.setPaused(false, at: 14)
+        try check(clock.end(16) == 5, "multiple pauses")
     }
 }

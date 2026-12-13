@@ -10,7 +10,8 @@ struct ZoomEvent: Equatable {
 }
 
 /// A window of time during which the camera is zoomed on a point.
-struct ZoomShot: Equatable {
+struct ZoomShot: Equatable, Codable {
+    var strength: Double? = nil
     var start: Double
     var end: Double
     var x: Double
@@ -51,11 +52,11 @@ enum ZoomMath {
             weightSum += w
             xSum += shot.x * w
             ySum += shot.y * w
-            peak = max(peak, w)
+            peak = max(peak, ((shot.strength ?? maxZoom) - 1) * w)
         }
 
         guard weightSum > 0 else { return (1, 0.5, 0.5) }
-        return (1 + (maxZoom - 1) * peak, xSum / weightSum, ySum / weightSum)
+        return (1 + peak, xSum / weightSum, ySum / weightSum)
     }
 
     static func weight(at t: Double, start: Double, end: Double, fade: Double) -> Double {
@@ -79,5 +80,47 @@ enum ZoomMath {
         return CGAffineTransform(translationX: px, y: py)
             .scaledBy(x: s, y: s)
             .translatedBy(x: -px, y: -py)
+    }
+}
+
+extension ZoomMath {
+    static func timeline(clicks: [RawClick], manual: [RawClick], start: Double, duration: Double) -> [ZoomShot] {
+        func event(_ click: RawClick) -> ZoomEvent? {
+            let t = click.host - start
+            guard t >= 0, t < duration else { return nil }
+            return ZoomEvent(t: t, x: click.x, y: click.y)
+        }
+        let automatic = shots(from: clicks.compactMap(event))
+        let explicit = manual.compactMap(event).map {
+            ZoomShot(start: max(0, $0.t - 0.05), end: $0.t + 1.9, x: $0.x, y: $0.y)
+        }
+        return (automatic + explicit).map {
+            ZoomShot(start: $0.start, end: min($0.end, duration), x: $0.x, y: $0.y)
+        }.sorted { $0.start < $1.start }
+    }
+}
+
+struct ZoomCamera {
+    private var center = CGPoint(x: 0.5, y: 0.5)
+    private let smoothing = 1 - exp(-1.0 / 6.0)
+
+    mutating func advance(scale: Double, x: Double, y: Double, size: CGSize) -> CGAffineTransform {
+        guard scale > 1 else {
+            center = CGPoint(x: 0.5, y: 0.5)
+            return .identity
+        }
+        let edge = 0.5 / scale
+        func axis(_ position: Double, _ target: Double) -> Double {
+            let clamped = min(1 - edge, max(edge, target))
+            let next = position + (clamped - position) * smoothing
+            // As the viewport expands during fade-out, the previous center can be
+            // outside the new bounds even though the target was clamped.
+            return abs(next - clamped) < 0.000001 ? clamped : min(1 - edge, max(edge, next))
+        }
+        center.x = axis(center.x, x)
+        center.y = axis(center.y, y)
+        return CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
+                                 tx: (0.5 - center.x * scale) * size.width,
+                                 ty: (0.5 - center.y * scale) * size.height)
     }
 }

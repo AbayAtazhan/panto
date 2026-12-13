@@ -7,6 +7,16 @@ enum Entry {
         setvbuf(stdout, nil, _IONBF, 0)
         let args = CommandLine.arguments
 
+        if args.contains("--stress-test") {
+            runBlocking { try await SelfTest.stress() }
+            exit(0)
+        }
+
+        if args.contains("--window-selftest") {
+            runBlocking { try await SelfTest.windowCapture() }
+            exit(0)
+        }
+
         if args.contains("--selftest") {
             runBlocking {
                 try await SelfTest.run()
@@ -49,8 +59,11 @@ enum Entry {
 }
 
 private final class TaskBox: @unchecked Sendable {
-    var finished = false
-    var error: Error?
+    private let lock = NSLock()
+    private var result: Result<Void, Error>?
+
+    func complete(_ value: Result<Void, Error>) { lock.withLock { result = value } }
+    var outcome: Result<Void, Error>? { lock.withLock { result } }
 }
 
 /// Runs async command-line work while keeping the main run loop alive, so AppKit
@@ -60,17 +73,17 @@ private func runBlocking(_ body: @escaping () async throws -> Void) {
     Task.detached {
         do {
             try await body()
+            box.complete(.success(()))
         } catch {
-            box.error = error
+            box.complete(.failure(error))
         }
-        box.finished = true
     }
 
-    while !box.finished {
+    while box.outcome == nil {
         RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02))
     }
 
-    if let error = box.error {
+    if case .failure(let error) = box.outcome {
         FileHandle.standardError.write(Data("error: \(error)\n".utf8))
         exit(1)
     }

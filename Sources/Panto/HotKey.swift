@@ -49,18 +49,18 @@ final class HotKeyCenter {
         return true
     }
 
-    func register(_ combo: HotKeyCombo) {
+    func register(_ combo: HotKeyCombo) -> Bool {
         // Never register a modifier-less key: it would steal that key from every app.
-        guard combo.modifiers != 0 else {
+        guard combo.isValid else {
             unregister()
-            return
+            return false
         }
-        if registered == combo, hotKeyRef != nil { return }
+        if registered == combo, hotKeyRef != nil { return true }
         unregister()
 
         guard installHandlerIfNeeded() else {
             Log.write("hotkey: handler unavailable, not registering")
-            return
+            return false
         }
 
         var ref: EventHotKeyRef?
@@ -78,6 +78,7 @@ final class HotKeyCenter {
             hotKeyRef = ref
             registered = combo
         }
+        return status == noErr
     }
 
     func unregister() {
@@ -96,6 +97,9 @@ struct HotKeyField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> HotKeyRecorderView {
         let view = HotKeyRecorderView()
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.button)
+        view.setAccessibilityLabel(String(localized: "Zoom shortcut"))
         view.onCapture = { combo = $0 }
         view.combo = combo
         return view
@@ -109,15 +113,14 @@ struct HotKeyField: NSViewRepresentable {
 final class HotKeyRecorderView: NSView {
     var onCapture: ((HotKeyCombo) -> Void)?
     var combo: HotKeyCombo = .fallback {
-        didSet { needsDisplay = true }
+        didSet { needsDisplay = true; setAccessibilityValue(combo.label) }
     }
 
     private var isRecording = false
     private var warning: String?
-    private var isHovering = false
 
     override var acceptsFirstResponder: Bool { true }
-    override var intrinsicContentSize: NSSize { NSSize(width: 118, height: 30) }
+    override var intrinsicContentSize: NSSize { NSSize(width: 156, height: 30) }
 
     override func draw(_ dirtyRect: NSRect) {
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
@@ -127,7 +130,7 @@ final class HotKeyRecorderView: NSView {
         path.lineWidth = 1
         path.stroke()
 
-        let text = warning ?? (isRecording ? "Press keys…" : combo.label)
+        let text = warning ?? (isRecording ? String(localized: "Press keys…") : combo.label)
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
             .foregroundColor: isRecording ? NSColor.controlAccentColor : NSColor.labelColor
@@ -140,18 +143,36 @@ final class HotKeyRecorderView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        _ = accessibilityPerformPress()
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        warning = nil
         window?.makeFirstResponder(self)
         isRecording = true
         needsDisplay = true
+        return true
     }
 
     override func resignFirstResponder() -> Bool {
+        warning = nil
         isRecording = false
         needsDisplay = true
         return true
     }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard isRecording, window?.firstResponder === self else { return false }
+        keyDown(with: event)
+        return true
+    }
+
     override func keyDown(with event: NSEvent) {
+        guard isRecording else { super.keyDown(with: event); return }
+        if event.keyCode == kVK_Escape {
+            window?.makeFirstResponder(nil)
+            return
+        }
         // Ignore modifier-only presses.
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let isModifierOnly = [.command, .option, .control, .shift].contains(where: { flags.contains($0) })
@@ -161,7 +182,7 @@ final class HotKeyRecorderView: NSView {
         // A bare key would be swallowed system-wide: always require ⌘/⌥/⌃.
         let hasModifier = flags.contains(.command) || flags.contains(.option) || flags.contains(.control)
         guard hasModifier else {
-            warning = "Add ⌘, ⌥ or ⌃"
+            warning = String(localized: "Add ⌘, ⌥ or ⌃")
             NSSound.beep()
             needsDisplay = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in

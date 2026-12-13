@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-.PHONY: build app dmg run test selftest clean
+.PHONY: build app dmg run test selftest stress clean format lint
 
 build: ## compile the release binary (Command Line Tools are enough)
 	swift build -c release
@@ -19,6 +19,9 @@ test: ## unit tests (needs Xcode for XCTest)
 
 selftest: build ## synthetic recording -> zoom -> frames, no permissions needed
 	./.build/release/Panto --selftest
+
+stress: build ## accelerated HEVC writer and timeline checks
+	./.build/release/Panto --stress-test
 
 format: ## format Swift sources (swift format, Xcode toolchain)
 	swift format --in-place --recursive Sources Tests

@@ -58,10 +58,9 @@ enum GIFMaker {
 
         for frame in 0..<count {
             let time = start + Double(frame) / fps
-            guard let image = try? generator.copyCGImage(
-                at: CMTime(seconds: time, preferredTimescale: 600),
-                actualTime: nil
-            ) else { continue }
+            guard let image = try? await generator.image(
+                at: CMTime(seconds: time, preferredTimescale: 600)
+            ).image else { continue }
             let scaled = resize(image, to: size) ?? image
             CGImageDestinationAddImage(destination, scaled, frameProperties)
         }
