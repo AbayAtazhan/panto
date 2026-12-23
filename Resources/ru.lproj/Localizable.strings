@@ -131,9 +131,9 @@
 "Format" = "Формат";
 "Original" = "Исходный размер";
 "Square · 1080 × 1080" = "Квадрат · 1080 × 1080";
-"Bilibili · 1920 × 1080" = "Bilibili · 1920 × 1080";
-"Douyin · 1080 × 1920" = "Douyin · 1080 × 1920";
-"Xiaohongshu · 1080 × 1440" = "Xiaohongshu · 1080 × 1440";
+"YouTube · 1920 × 1080" = "YouTube · 1920 × 1080";
+"TikTok, Reels · 1080 × 1920" = "TikTok, Reels · 1080 × 1920";
+"Portrait 3:4 · 1080 × 1440" = "Портрет 3:4 · 1080 × 1440";
 "Background" = "Фон";
 "Graphite" = "Графит";
 "Dusk" = "Закат";
@@ -186,3 +186,4 @@
 "One file per display. Preview, audio and camera use the selected display." = "Каждый дисплей записывается отдельно. Просмотр, звук и камера — у выбранного дисплея.";
 "Other displays are in Projects." = "Другие дисплеи сохранены в разделе «Проекты».";
 "Recording interrupted. Open Projects to check saved video fragments. The end may be missing." = "Запись прервалась. Сохранённые фрагменты доступны в разделе «Проекты». Конец видео мог не сохраниться.";
+"Saved edits did not match this video. They were kept as a backup." = "Сохранённый монтаж не подошёл к этому видео. Panto оставил его резервную копию.";

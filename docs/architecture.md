@@ -12,7 +12,7 @@ The first complete video frame sets the origin. `CaptureClock` removes paused in
 
 ## Projects and editing
 
-`ProjectStore` hashes the resolved source path for the project filename. It checks size and modification time before restoring edits. The JSON document holds the source URL, playhead, cuts, zooms, framing and captions. A separate binary property list stores pointer samples and camera metadata. These files are local and unencrypted. Moving the source breaks the association.
+`ProjectStore` hashes the resolved source path for the project filename. It checks the file size before restoring edits. Edits that do not match or cannot be read are renamed to a `.backup-<timestamp>` file and the video opens without them. The JSON document holds the source URL, playhead, cuts, zooms, framing and captions. A separate binary property list stores pointer samples and camera metadata. These files are local and unencrypted. Moving the source breaks the association.
 
 `EditorModel` keeps up to 64 undo checkpoints, debounces saves by 350 ms and flushes when closing. An active-project path allows one recovery attempt after an unexpected exit from the editor. This covers saved edits to finished media. Recording paths use a separate unfinished-recording list. On relaunch, existing files return to Recents. Movie fragments target two-second intervals. Recovery depends on completed fragments and keyframes. Live pointer data and camera alignment are only saved when recording finishes.
 

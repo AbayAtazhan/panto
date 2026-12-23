@@ -2,6 +2,7 @@
 <h1 align="center">Panto</h1>
 <p align="center"><strong>Record a Mac demo. Let the camera follow your clicks.</strong></p>
 <p align="center">0.7.0 · macOS 15+ · Swift · MIT</p>
+<p align="center"><a href="https://github.com/AbayAtazhan/panto/actions/workflows/build.yml"><img src="https://github.com/AbayAtazhan/panto/actions/workflows/build.yml/badge.svg?branch=main" alt="Build and test"></a></p>
 
 English · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
@@ -13,7 +14,23 @@ Panto records your screen, turns clicks and shortcuts into smooth zooms, and let
 
 **[Download DMG](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/Panto.dmg)** · [ZIP archive](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/Panto.zip) · [Checksums](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/SHA256SUMS.txt) · [Release notes](https://github.com/AbayAtazhan/panto/releases/tag/v0.7.0)
 
-For **Apple Silicon and Intel Macs running macOS 15 or later**. Open the DMG and drag Panto into Applications. This build is ad-hoc signed and **has not been notarized by Apple**. If macOS blocks it, build from the tagged source with Swift 6 and Xcode Command Line Tools.
+For **Apple Silicon and Intel Macs running macOS 15 or later**. Open the DMG and drag Panto into Applications.
+
+Panto **has not been notarized by Apple** yet, so macOS blocks the first launch of a downloaded copy. To allow it, try to open Panto once, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** ([Apple’s guide](https://support.apple.com/guide/mac-help/mh40616/mac)). Do this only if you trust the source.
+
+The [install script](install.sh) downloads the same DMG, checks its SHA-256 and copies the app into Applications:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AbayAtazhan/panto/main/install.sh | bash
+```
+
+Homebrew also works and needs the same **Open Anyway** step:
+
+```sh
+brew install --cask AbayAtazhan/panto/panto
+```
+
+Or build from the tagged source with Swift 6 and Xcode Command Line Tools:
 
 ```sh
 git clone --branch v0.7.0 --depth 1 https://github.com/AbayAtazhan/panto.git
@@ -45,9 +62,9 @@ With multiple displays connected, select **All displays** to save a separate mov
 
 | Canvas | Pixels |
 | --- | --- |
-| Bilibili · 16∶9 | 1920 × 1080 |
-| Douyin · 9∶16 | 1080 × 1920 |
-| Xiaohongshu · 3∶4 | 1080 × 1440 |
+| YouTube, Bilibili · 16∶9 | 1920 × 1080 |
+| TikTok, Reels, Douyin · 9∶16 | 1080 × 1920 |
+| Portrait, Xiaohongshu · 3∶4 | 1080 × 1440 |
 | Square · 1∶1 | 1080 × 1080 |
 
 ## Reopen your work

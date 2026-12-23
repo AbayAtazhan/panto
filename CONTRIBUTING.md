@@ -31,10 +31,10 @@ page, applies the zoom plan, and writes frames to a temp directory so you can lo
 |---|---|
 | `Sources/Panto/Recorder.swift` | ScreenCaptureKit capture, AVAssetWriter, audio tracks |
 | `Sources/Panto/ZoomMath.swift` | Shot timeline, weights, transform math (pure, testable) |
-| `Sources/Panto/Renderer.swift` | Camera model + AVVideoComposition export |
+| `Sources/Panto/Renderer.swift`, `Compositor.swift` | Composition, cuts, camera path and MP4 export |
 | `Sources/Panto/EditorView.swift` | Timeline editor UI |
 | `Sources/Panto/HotKey.swift` | Carbon global hotkey + hotkey recorder field |
-| `Sources/Panto/UI` (ContentView, HUD) | SwiftUI surfaces |
+| `Sources/Panto/ContentView.swift`, `HUD.swift`, `NotchHUD.swift` | SwiftUI surfaces |
 | `Tests/PantoTests` | Zoom math unit tests (`swift test`, needs Xcode) |
 
 ## Pull requests
@@ -60,8 +60,8 @@ The handler was installed before NSApplication had an event target…
 
 - Hardware testing with more than one display
 - Keyboard navigation and accessibility checks
-- README translations (`README.zh-CN.md`, `README.ru.md`)
-- `swift-format` config + CI check
+- README and interface translations into more languages
+- `make lint` as a CI check
 
 ## Code of conduct
 

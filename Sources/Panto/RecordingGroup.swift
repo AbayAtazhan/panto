@@ -8,6 +8,9 @@ final class RecordingGroup {
     private var sessions: [Recorder] = []
     private var starting = false
     private var startupFailure: String?
+    // Without this an idle display can sleep mid-recording, and App Nap can slow
+    // pointer sampling when the controls are only in the menu bar.
+    private var activity: NSObjectProtocol?
 
     static func configurations(primary: Recorder.Options, additional: [CGDirectDisplayID]) -> [Recorder.Options] {
         guard primary.target.mode == .display, !additional.isEmpty else { return [primary] }
@@ -29,6 +32,9 @@ final class RecordingGroup {
     func start(options: Recorder.Options, additional: [CGDirectDisplayID]) async throws {
         starting = true
         startupFailure = nil
+        endActivity()
+        activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled],
+                                                         reason: "Recording the screen")
         defer { starting = false }
         let configs = Self.configurations(primary: options, additional: additional)
         sessions = configs.map { _ in Recorder() }
@@ -70,6 +76,12 @@ final class RecordingGroup {
         sessions = []
         var results: [Result<Recorder.Result, Error>] = []
         for job in jobs { results.append(await job.result) }
+        endActivity()
         return results
+    }
+
+    private func endActivity() {
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
     }
 }

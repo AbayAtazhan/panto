@@ -6,7 +6,10 @@ struct RawClick {
     let y: Double
 
     init?(point: CGPoint, frame: CGRect, host: CFTimeInterval = CACurrentMediaTime()) {
-        guard frame.width > 1, frame.height > 1, frame.contains(point) else { return nil }
+        // NSEvent.mouseLocation reports maxY for the top row of a display, which
+        // CGRect.contains excludes. Menu bar clicks at the very top must count.
+        guard frame.width > 1, frame.height > 1, point.x >= frame.minX, point.x < frame.maxX,
+              point.y >= frame.minY, point.y <= frame.maxY else { return nil }
         self.host = host
         x = (point.x - frame.minX) / frame.width
         y = (frame.maxY - point.y) / frame.height

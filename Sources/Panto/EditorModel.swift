@@ -261,8 +261,13 @@ final class EditorModel: ObservableObject, Identifiable {
         pause()
         isExporting = true
         progress = 0
+        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Exporting a video")
         exportTask = Task {
-            defer { isExporting = false; exportTask = nil }
+            defer {
+                ProcessInfo.processInfo.endActivity(activity)
+                isExporting = false
+                exportTask = nil
+            }
             do {
                 let output = try await Renderer.render(input: input, plan: plan, metadata: metadata) { [weak self] in
                     self?.progress = $0

@@ -318,8 +318,10 @@ final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
             timer.setEventHandler { [weak self] in
                 guard let self, !self.closed, !self.awaitingRefresh, let frame = self.lastFrame,
                       let last = self.lastPTS else { return }
-                let now = CACurrentMediaTime()
-                guard let t = self.clock.timestamp(now), t - last.seconds > 0.9 else { return }
+                // Stay behind the capture latency. A heartbeat stamped "now" would reject
+                // a real frame that was captured earlier but is still being delivered.
+                let now = CACurrentMediaTime() - 0.25
+                guard let t = self.clock.timestamp(now), t - last.seconds > 0.65 else { return }
                 self.appendFrame(frame, at: CMTime(seconds: now, preferredTimescale: 60000))
             }
             heartbeat = timer
@@ -356,10 +358,12 @@ final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
             writer.startSession(atSourceTime: pts)
             firstPTS = pts
         }
+        // Keep the newest picture even when the encoder is busy, so the heartbeat or
+        // Stop can still write it if the screen does not change again.
+        lastFrame = frame
         guard video.isReadyForMoreMediaData else { return }
         if adaptor.append(frame, withPresentationTime: pts) {
             lastPTS = pts
-            lastFrame = frame
             awaitingRefresh = false
         } else {
             report(failure.localizedDescription)
@@ -447,7 +451,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
 
     func checkForFirstFrame() {
         queue.asyncAfter(deadline: .now() + 6) { [weak self] in
-            guard let self, !self.closed, self.lastFrame == nil, self.clock.pausedAt == nil else { return }
+            guard let self, !self.closed, self.lastPTS == nil, self.clock.pausedAt == nil else { return }
             self.report(self.failure.localizedDescription)
         }
     }

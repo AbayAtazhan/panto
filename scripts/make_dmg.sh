@@ -25,8 +25,9 @@ Panto — install
 
 1. Drag Panto.app into the Applications folder.
 
-2. Open Panto and allow Screen Recording when prompted. If macOS cannot
-   verify the developer, use a notarized release or build from source.
+2. Open Panto. If macOS cannot verify the developer, go to System Settings,
+   Privacy & Security, scroll down and click Open Anyway. Then allow Screen
+   Recording when prompted.
 
 3. Enable the microphone or camera only when needed.
 
