@@ -46,6 +46,16 @@ enum ExportPreset: String, Codable, CaseIterable {
     case social = "Xiaohongshu · 1080 × 1440"
     case square = "Square · 1080 × 1080"
 
+    /// Raw values are stored in saved projects, so labels are separate.
+    var title: String {
+        switch self {
+        case .original, .square: return rawValue
+        case .landscape: return "YouTube · 1920 × 1080"
+        case .portrait: return "TikTok, Reels · 1080 × 1920"
+        case .social: return "Portrait 3:4 · 1080 × 1440"
+        }
+    }
+
     func size(for source: CGSize) -> CGSize {
         switch self {
         case .original:
@@ -162,7 +172,9 @@ struct ProjectStore {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let document = try JSONDecoder().decode(Document.self, from: Data(contentsOf: url))
         let info = try source.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-        guard document.bytes == info.fileSize, document.modified == info.contentModificationDate else {
+        // Restoring a backup or syncing a folder can change the date of an identical
+        // file. Only a different size means the edits belong to another recording.
+        guard document.bytes == info.fileSize else {
             throw CocoaError(.fileReadCorruptFile)
         }
         let metadata = document.hasMotionFile
@@ -173,5 +185,25 @@ struct ProjectStore {
 }
 
 extension ProjectStore {
-    func loadAsync(_ url: URL) async throws -> (Document, RecordingMetadata)? { try load(url) }
+    struct Opened {
+        var saved: (Document, RecordingMetadata)?
+        var setAside = false
+    }
+
+    /// Unreadable or mismatched edits must never block the video itself. Move them
+    /// aside instead of overwriting them with the next autosave.
+    func open(_ source: URL) async throws -> Opened {
+        guard try source.checkResourceIsReachable() else { throw CocoaError(.fileReadNoSuchFile) }
+        do {
+            return Opened(saved: try load(source))
+        } catch {
+            let stamp = Int(Date().timeIntervalSince1970)
+            for ext in ["json", "motion"] {
+                let current = file(for: source, ext: ext)
+                guard FileManager.default.fileExists(atPath: current.path) else { continue }
+                try FileManager.default.moveItem(at: current, to: current.appendingPathExtension("backup-\(stamp)"))
+            }
+            return Opened(setAside: true)
+        }
+    }
 }

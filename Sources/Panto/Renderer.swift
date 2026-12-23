@@ -64,7 +64,8 @@ enum Renderer {
         if plan.cameraVisible, let url = metadata.cameraURL(for: input) {
             let cameraAsset = AVURLAsset(url: url)
             defer { withExtendedLifetime(cameraAsset) {} }
-            guard let camera = try await cameraAsset.loadTracks(withMediaType: .video).first else {
+            guard FileManager.default.fileExists(atPath: url.path),
+                  let camera = try await cameraAsset.loadTracks(withMediaType: .video).first else {
                 throw RendererError.exportFailed(String(localized: "Camera file missing. Turn off the camera overlay to continue."))
             }
             webcam = try await add(camera, type: .video, offset: metadata.cameraOffset)

@@ -247,7 +247,7 @@ final class SceneInstruction: NSObject, AVVideoCompositionInstructionProtocol, @
             ]).cropped(to: canvas)
         }
         if plan.captionsVisible, let caption = plan.captions.latest(through: t, key: { $0.span.start }),
-           t < caption.span.end, let text = captionImage(caption.text) {
+           t < caption.span.end, !caption.text.allSatisfy(\.isWhitespace), let text = captionImage(caption.text) {
             let ratio = min(canvas.width * 0.92 / text.extent.width, min(canvas.width, canvas.height) / 1080)
             let cameraClearance = webcamID == nil ? 0 : min(canvas.width, canvas.height) * (plan.cameraSize * 1.14 + 0.025)
             let position = CGAffineTransform(a: ratio, b: 0, c: 0, d: ratio,

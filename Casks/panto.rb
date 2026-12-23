@@ -12,7 +12,8 @@ cask "panto" do
   app "Panto.app"
 
   caveats <<~EOS
-    This release is not notarized by Apple. If macOS blocks it, build from source.
+    Panto is not notarized by Apple yet. If macOS blocks the first launch, open
+    System Settings > Privacy & Security, scroll down and click "Open Anyway".
     Recordings and saved project files are preserved when uninstalling.
   EOS
 

@@ -5,6 +5,21 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+- A video whose modification date changed, for example after restoring a backup, opens with its edits.
+  Edits that cannot be read are kept as a backup and no longer block the video from opening.
+- The pointer and clicks at the very top edge of a display are recorded.
+- A screen change that coincided with the static-screen heartbeat or a busy encoder could be missing until
+  the next change.
+- The display no longer sleeps during a recording, and App Nap no longer slows pointer sampling.
+- Clearing a caption hides it instead of leaving an empty black box.
+- A deleted camera file shows how to continue instead of a generic error.
+- The Homebrew tap no longer deletes recordings on `brew uninstall --zap`.
+
+### Changed
+- Export sizes are labelled for YouTube, TikTok and Reels in English and Russian.
+- The README explains the installer, Homebrew and how to allow the app in System Settings.
+
 ## [0.7.0] — 2026-12-13
 
 ### Added

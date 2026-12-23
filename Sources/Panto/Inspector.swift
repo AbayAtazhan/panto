@@ -32,7 +32,7 @@ struct Inspector: View {
                 Divider()
                 Label("Canvas", systemImage: "rectangle.inset.filled").font(.headline)
                 Picker("Format", selection: binding(\.preset)) {
-                    ForEach(ExportPreset.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
+                    ForEach(ExportPreset.allCases, id: \.self) { Text(LocalizedStringKey($0.title)).tag($0) }
                 }.labelsHidden()
                 Picker("Background", selection: binding(\.background)) {
                     ForEach(Backdrop.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) }

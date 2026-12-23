@@ -339,7 +339,7 @@ final class AppState: ObservableObject {
         phase = .opening
         Task {
             do {
-                let saved = try await ProjectStore.shared.loadAsync(url)
+                let project = try await ProjectStore.shared.open(url)
                 let asset = AVURLAsset(url: url)
                 guard let track = try await asset.loadTracks(withMediaType: .video).first else {
                     throw RendererError.noVideoTrack
@@ -353,7 +353,9 @@ final class AppState: ObservableObject {
                 let result = Recorder.Result(url: url, shots: [], duration: duration, hasSystemAudio: !audio.isEmpty,
                                              hasMicrophone: false, width: Int(frame.width), height: Int(frame.height), audioTrackCount: audio.count)
                 phase = .idle
-                edit(result, notice: nil, saved: saved)
+                let notice = project.setAside
+                    ? String(localized: "Saved edits did not match this video. They were kept as a backup.") : nil
+                edit(result, notice: notice, saved: project.saved)
             } catch {
                 fail(error.localizedDescription)
             }

@@ -131,9 +131,9 @@
 "Format" = "格式";
 "Original" = "原始尺寸";
 "Square · 1080 × 1080" = "正方形 · 1080 × 1080";
-"Bilibili · 1920 × 1080" = "哔哩哔哩 · 1920 × 1080";
-"Douyin · 1080 × 1920" = "抖音 · 1080 × 1920";
-"Xiaohongshu · 1080 × 1440" = "小红书 · 1080 × 1440";
+"YouTube · 1920 × 1080" = "哔哩哔哩 · 1920 × 1080";
+"TikTok, Reels · 1080 × 1920" = "抖音 · 1080 × 1920";
+"Portrait 3:4 · 1080 × 1440" = "小红书 · 1080 × 1440";
 "Background" = "背景";
 "Graphite" = "石墨";
 "Dusk" = "暮色";
@@ -186,3 +186,4 @@
 "One file per display. Preview, audio and camera use the selected display." = "每个显示器各存一个文件。预览、音频和摄像头仅用于所选显示器。";
 "Other displays are in Projects." = "其他显示器的录制保存在「项目」中。";
 "Recording interrupted. Open Projects to check saved video fragments. The end may be missing." = "录制意外中断。请在「项目」中查看已保存的片段，末尾部分可能缺失。";
+"Saved edits did not match this video. They were kept as a backup." = "已保存的剪辑与此视频不匹配，Panto 已保留其备份。";

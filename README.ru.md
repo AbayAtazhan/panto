@@ -2,6 +2,7 @@
 <h1 align="center">Panto</h1>
 <p align="center"><strong>Записывайте экран Mac. Panto приблизит место клика.</strong></p>
 <p align="center">0.7.0 · macOS 15+ · Swift · MIT</p>
+<p align="center"><a href="https://github.com/AbayAtazhan/panto/actions/workflows/build.yml"><img src="https://github.com/AbayAtazhan/panto/actions/workflows/build.yml/badge.svg?branch=main" alt="Build and test"></a></p>
 
 [English](README.md) · Русский · [简体中文](README.zh-CN.md)
 
@@ -13,7 +14,22 @@
 
 **[Скачать DMG](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/Panto.dmg)** · [ZIP-архив](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/Panto.zip) · [Контрольные суммы](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/SHA256SUMS.txt) · [Описание версии](https://github.com/AbayAtazhan/panto/releases/tag/v0.7.0)
 
-Для **Mac с Apple Silicon и Intel под управлением macOS 15 или новее**. Откройте DMG и перетащите Panto в «Программы». У сборки локальная подпись без нотарификации Apple. Если macOS блокирует запуск, соберите приложение из исходников этой версии с помощью Swift 6 и Xcode Command Line Tools.
+Для **Mac с Apple Silicon и Intel под управлением macOS 15 или новее**. Откройте DMG и перетащите Panto в «Программы». 
+У Panto пока **нет нотарификации Apple**, поэтому macOS блокирует первый запуск скачанной копии. Чтобы разрешить его, попробуйте открыть Panto, затем зайдите в **Системные настройки → Конфиденциальность и безопасность**, прокрутите вниз и нажмите **«Всё равно открыть»** ([инструкция Apple](https://support.apple.com/ru-ru/guide/mac-help/mh40616/mac)). Делайте так, только если доверяете источнику.
+
+[Скрипт установки](install.sh) скачивает тот же DMG, сверяет SHA-256 и копирует приложение в «Программы»:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AbayAtazhan/panto/main/install.sh | bash
+```
+
+Можно установить через Homebrew. Запуск тоже придётся разрешить в настройках:
+
+```sh
+brew install --cask AbayAtazhan/panto/panto
+```
+
+Или соберите приложение из исходников этой версии. Нужны Swift 6 и Xcode Command Line Tools:
 
 ```sh
 git clone --branch v0.7.0 --depth 1 https://github.com/AbayAtazhan/panto.git
@@ -45,9 +61,9 @@ make run
 
 | Формат | Размер в пикселях |
 | --- | --- |
-| Bilibili · 16∶9 | 1920 × 1080 |
-| Douyin · 9∶16 | 1080 × 1920 |
-| Xiaohongshu · 3∶4 | 1080 × 1440 |
+| YouTube, Bilibili · 16∶9 | 1920 × 1080 |
+| TikTok, Reels, Douyin · 9∶16 | 1080 × 1920 |
+| Портрет, Xiaohongshu · 3∶4 | 1080 × 1440 |
 | Квадрат · 1∶1 | 1080 × 1080 |
 
 ## Проекты и файлы

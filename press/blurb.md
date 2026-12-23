@@ -16,5 +16,5 @@ Record a display, app, window or area. Edit zooms, pointer movement, framing and
 **Assets**
 - `icon.png` — 1024×1024
 - `screenshot.png` — the app window (dark)
-- `demo.gif` — 7 s camera demo
+- `demo.gif` — 7 s synthetic camera demo
 - `demo.mp4` — same, H.264 for social

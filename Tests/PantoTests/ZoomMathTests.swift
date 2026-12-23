@@ -100,6 +100,40 @@ final class RecordingTests: XCTestCase {
         XCTAssertNil(plan.motionProfile)
     }
 
+    func testPointerAtTopEdgeOfDisplayCounts() throws {
+        let screen = CGRect(x: 0, y: 0, width: 1000, height: 500)
+        let top = try XCTUnwrap(RawClick(point: CGPoint(x: 500, y: 500), frame: screen, host: 1))
+        XCTAssertEqual(top.y, 0)
+        XCTAssertNil(RawClick(point: CGPoint(x: 1000, y: 200), frame: screen, host: 1))
+        XCTAssertNil(RawClick(point: CGPoint(x: 500, y: 501), frame: screen, host: 1))
+    }
+
+    func testProjectSurvivesDateChangeButNotOtherVideo() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("panto-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let video = folder.appendingPathComponent("video.mov")
+        try Data("original".utf8).write(to: video)
+        let store = ProjectStore(directory: folder.appendingPathComponent("Projects"))
+        let plan = EditPlan(shots: [ZoomShot(start: 1, end: 2, x: 0.5, y: 0.5)], zoom: 2)
+        try store.save(source: video, edits: plan, position: 1, metadata: RecordingMetadata())
+
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1000)], ofItemAtPath: video.path)
+        let touched = try await store.open(URL(fileURLWithPath: video.path))
+        XCTAssertEqual(touched.saved?.0.edits, plan)
+        XCTAssertFalse(touched.setAside)
+
+        try Data("another recording".utf8).write(to: video)
+        let replaced = try await store.open(URL(fileURLWithPath: video.path))
+        XCTAssertNil(replaced.saved)
+        XCTAssertTrue(replaced.setAside)
+        let kept = try FileManager.default.contentsOfDirectory(atPath: store.directory.path)
+        XCTAssertEqual(kept.filter { $0.contains("backup") }.count, 2)
+
+        let reopened = try await store.open(URL(fileURLWithPath: video.path))
+        XCTAssertFalse(reopened.setAside)
+    }
+
     func testCutsStayOnSourceTime() {
         let list = CutList(duration: 9, cuts: [Span(start: 1, end: 3), Span(start: 2, end: 4)])
         XCTAssertEqual(list.length, 6)
