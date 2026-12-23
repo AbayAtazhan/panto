@@ -5,6 +5,8 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+## [0.7.1] — 2026-12-23
+
 ### Fixed
 - A video whose modification date changed, for example after restoring a backup, opens with its edits.
   Edits that cannot be read are kept as a backup and no longer block the video from opening.
