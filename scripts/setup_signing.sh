@@ -48,7 +48,12 @@ if [ ! -f "$WORK/cert.pem" ]; then
 fi
 
 echo "▸ trusting the certificate (macOS will ask for your password)"
-security add-trusted-cert -r trustRoot -k "$KC" "$WORK/cert.pem"
+if [ "${CI:-}" = "true" ]; then
+    # Nobody can answer a password dialog on a build server.
+    sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$WORK/cert.pem"
+else
+    security add-trusted-cert -r trustRoot -k "$KC" "$WORK/cert.pem"
+fi
 
 echo "▸ checking"
 security find-identity -v -p codesigning "$KC"
