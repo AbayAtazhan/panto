@@ -18,15 +18,52 @@ jobs:
           persist-credentials: false
       - name: Run XCTest
         run: swift test
+      - name: Create a throwaway signing identity
+        timeout-minutes: 2
+        run: ./scripts/setup_signing.sh
       - name: Build the macOS application
         run: make app
       - name: Check signature and localizations
         run: |
           codesign --verify --deep --strict build/Panto.app
           plutil -lint Resources/Info.plist Resources/*.entitlements Resources/*.lproj/*.strings
+      - name: Sign a second version for the update check
+        timeout-minutes: 2
+        run: |
+          ./scripts/check_signing.sh build/Panto.app
+          mkdir -p "$RUNNER_TEMP/signed/update"
+          ditto build/Panto.app "$RUNNER_TEMP/signed/update/Panto.app"
+          plutil -replace CFBundleVersion -string 9999 "$RUNNER_TEMP/signed/update/Panto.app/Contents/Info.plist"
+          codesign --force --sign "Panto Dev" "$RUNNER_TEMP/signed/update/Panto.app"
+          ditto build/Panto.app "$RUNNER_TEMP/signed/Panto.app"
+          ditto -c -k "$RUNNER_TEMP/signed" "$RUNNER_TEMP/signed.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed
+          path: ${{ runner.temp }}/signed.zip
+          retention-days: 1
       - name: Exercise capture, editing, recovery and export with synthetic video
         run: build/Panto.app/Contents/MacOS/Panto --selftest
       - name: Check packaging
         run: |
           ./scripts/make_dmg.sh
           hdiutil verify build/Panto-*.dmg
+
+  # Users do not have or trust the certificate, so check on a clean machine.
+  update:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed
+      - name: Check that an update keeps the same identity
+        run: |
+          ditto -x -k signed.zip signed
+          requirement=$(codesign -d -r- signed/Panto.app 2>/dev/null | sed -n 's/^.*designated => //p')
+          [ -n "$requirement" ]
+          codesign --verify --deep --strict signed/Panto.app
+          codesign --verify --deep --strict -R="$requirement" signed/update/Panto.app
+      - name: Launch the app without the certificate
+        run: signed/Panto.app/Contents/MacOS/Panto --icon icon.png && test -s icon.png

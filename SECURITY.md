@@ -24,4 +24,4 @@ Recording, editing, recognition and export stay on the Mac. There is no built-in
 
 Clean desktop can reduce clutter. It cannot guarantee that every notification, desktop item or sensitive interaction is hidden. System audio may contain unrelated sounds. Pause excludes samples from the output while capture devices remain active. Stop to end capture.
 
-Development signatures are local or ad hoc. Use trusted sources and keep macOS verification enabled. Only the latest published release receives security fixes.
+Development signatures are local or ad hoc. Releases from 0.7.1 use a self-signed certificate, which Apple does not vouch for. Use trusted sources and keep macOS verification enabled. Only the latest published release receives security fixes.

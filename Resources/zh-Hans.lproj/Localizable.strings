@@ -187,3 +187,6 @@
 "Other displays are in Projects." = "其他显示器的录制保存在「项目」中。";
 "Recording interrupted. Open Projects to check saved video fragments. The end may be missing." = "录制意外中断。请在「项目」中查看已保存的片段，末尾部分可能缺失。";
 "Saved edits did not match this video. They were kept as a backup." = "已保存的剪辑与此视频不匹配，Panto 已保留其备份。";
+"Already allowed Panto, but it still asks? macOS may remember another copy. Reset access, then allow it again." = "已允许 Panto，但仍反复提示？macOS 可能记住了另一个副本。请重置权限，然后重新允许。";
+"Reset & Reopen" = "重置并重新打开";
+"Could not reset access. Remove Panto from the list in System Settings, then reopen it." = "无法重置权限。请在系统设置的列表中移除 Panto，然后重新打开。";
