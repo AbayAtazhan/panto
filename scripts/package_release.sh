@@ -3,7 +3,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PANTO_DISTRIBUTION=1 PANTO_UNIVERSAL=1 PANTO_UPDATES=1
-export PANTO_SIGN_ID="${PANTO_SIGN_ID:--}"
 export PANTO_FEED_URL="https://github.com/AbayAtazhan/panto/releases/latest/download/appcast.xml"
 account=app.panto.recorder
 bin="$PWD/.build/updates/artifacts/sparkle/Sparkle/bin"
@@ -12,6 +11,9 @@ key=$("$bin/generate_keys" --account "$account" -p)
 [ -n "$key" ] || { echo "Missing Panto signing key in the login Keychain."; exit 1; }
 export PANTO_UPDATE_KEY="$key"
 ./scripts/make_app.sh
+# macOS ties Screen Recording access to this requirement. An ad-hoc signature
+# changes with every build, so each update would silently break the permission.
+./scripts/check_signing.sh build/distribution/Panto.app
 ./scripts/make_dmg.sh
 out="$PWD/build/distribution"
 app="$out/Panto.app"

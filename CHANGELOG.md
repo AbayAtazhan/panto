@@ -5,7 +5,7 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
-## [0.7.1] — 2026-12-23
+## [0.7.1] — 2026-12-29
 
 ### Fixed
 - A video whose modification date changed, for example after restoring a backup, opens with its edits.
@@ -14,6 +14,9 @@ versioning: [SemVer](https://semver.org).
 - A screen change that coincided with the static-screen heartbeat or a busy encoder could be missing until
   the next change.
 - The display no longer sleeps during a recording, and App Nap no longer slows pointer sampling.
+- Panto explains what to do when Screen Recording is allowed but does not work, and can reset the access itself.
+- Releases use one signing certificate, so later updates should keep the Screen Recording permission. Updating
+  from 0.7.0 or earlier still needs it to be allowed once more.
 - Clearing a caption hides it instead of leaving an empty black box.
 - A deleted camera file shows how to continue instead of a generic error.
 - The Homebrew tap no longer deletes recordings on `brew uninstall --zap`.

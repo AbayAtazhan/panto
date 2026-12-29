@@ -187,3 +187,6 @@
 "Other displays are in Projects." = "Другие дисплеи сохранены в разделе «Проекты».";
 "Recording interrupted. Open Projects to check saved video fragments. The end may be missing." = "Запись прервалась. Сохранённые фрагменты доступны в разделе «Проекты». Конец видео мог не сохраниться.";
 "Saved edits did not match this video. They were kept as a backup." = "Сохранённый монтаж не подошёл к этому видео. Panto оставил его резервную копию.";
+"Already allowed Panto, but it still asks? macOS may remember another copy. Reset access, then allow it again." = "Доступ уже включён, но Panto снова его просит? Возможно, macOS помнит другую копию. Сбросьте доступ и разрешите его заново.";
+"Reset & Reopen" = "Сбросить и перезапустить";
+"Could not reset access. Remove Panto from the list in System Settings, then reopen it." = "Не удалось сбросить доступ. Удалите Panto из списка в Системных настройках и откройте приложение снова.";

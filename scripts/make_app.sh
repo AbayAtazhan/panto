@@ -70,6 +70,7 @@ if [ -z "$SIGN_ID" ] && [ -f "$DEV_KEYCHAIN" ] && security find-identity -v -p c
 fi
 SIGN_ID="${SIGN_ID:--}"
 OPTIONS=(--force --sign "$SIGN_ID")
+if [ "$SIGN_ID" = "Panto Dev" ]; then OPTIONS+=(--keychain "$DEV_KEYCHAIN"); fi
 if [[ "$SIGN_ID" == "Developer ID Application:"* ]]; then
     OPTIONS+=(--options runtime --timestamp)
 fi

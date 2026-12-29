@@ -24,6 +24,12 @@ final class AppState: ObservableObject {
     @Published private(set) var lastURL: URL?
     @Published private(set) var hasScreenPermission = false
     @Published private(set) var microphoneDenied = false
+    /// Access was requested before this launch and still does not work. macOS ties
+    /// the grant to a code signature, so System Settings can show it as enabled
+    /// for a different copy of Panto.
+    @Published private(set) var screenAccessStuck = false
+    private static let askedKey = "askedForScreenAccess"
+    private let askedBefore = UserDefaults.standard.bool(forKey: askedKey)
     @Published var message: String?
     @Published var editor: EditorModel?
     let zoomCounter = ZoomCounter()
@@ -71,6 +77,7 @@ final class AppState: ObservableObject {
 
     func refreshEnvironment() {
         hasScreenPermission = CGPreflightScreenCaptureAccess()
+        if !hasScreenPermission && askedBefore { screenAccessStuck = true }
         let authorization = AVCaptureDevice.authorizationStatus(for: .audio)
         microphoneDenied = authorization == .denied || authorization == .restricted
         refreshDisplays()
@@ -113,7 +120,10 @@ final class AppState: ObservableObject {
                 target.choice = list.first { $0.id == choice.id }
                 if target.choice == nil { showingPreview = false }
             }
-        } catch { if !Task.isCancelled { message = error.localizedDescription } }
+        } catch {
+            noteDenied(error)
+            if !Task.isCancelled { message = error.localizedDescription }
+        }
     }
 
     func updatePreview() async {
@@ -134,6 +144,7 @@ final class AppState: ObservableObject {
                 try await Task.sleep(for: .milliseconds(700))
             }
         } catch {
+            noteDenied(error)
             if !Task.isCancelled { showingPreview = false; message = error.localizedDescription }
         }
     }
@@ -177,6 +188,7 @@ final class AppState: ObservableObject {
         guard canStart, let display = selectedDisplay else { return }
         message = nil
         if !hasScreenPermission || !CGPreflightScreenCaptureAccess() {
+            UserDefaults.standard.set(true, forKey: Self.askedKey)
             hasScreenPermission = CGRequestScreenCaptureAccess()
             showWindow()
             if !hasScreenPermission { openPrivacy("ScreenCapture") }
@@ -216,6 +228,7 @@ final class AppState: ObservableObject {
             do {
                 try await recorder.start(options: options, additional: others.map(\.id))
                 secondaryDisplays = others
+                screenAccessStuck = false
                 let now = Date()
                 phase = .recording(now)
                 recordingDisplay = display
@@ -238,6 +251,7 @@ final class AppState: ObservableObject {
                 }
                 refreshDisplays()
             } catch {
+                noteDenied(error)
                 fail(error.localizedDescription)
             }
         }
@@ -424,6 +438,43 @@ final class AppState: ObservableObject {
 
     private func hideWindow() {
         NSApp.windows.first { $0.identifier?.rawValue == "recorder" }?.orderOut(nil)
+    }
+
+    private func noteDenied(_ error: Error) {
+        let error = error as NSError
+        if error.domain == SCStreamErrorDomain, error.code == SCStreamError.Code.userDeclined.rawValue {
+            screenAccessStuck = true
+        }
+    }
+
+    /// Forget the grant that belongs to another copy, then start clean so macOS asks again.
+    func resetScreenAccess() {
+        guard canOpen else { return }
+        let failure = String(localized: "Could not reset access. Remove Panto from the list in System Settings, then reopen it.")
+        let tool = Process()
+        tool.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        tool.arguments = ["reset", "ScreenCapture", Bundle.main.bundleIdentifier ?? "app.panto.recorder"]
+        tool.terminationHandler = { [weak self] process in
+            let succeeded = process.terminationStatus == 0
+            Task { @MainActor in
+                guard let self else { return }
+                guard succeeded else { self.message = failure; return }
+                UserDefaults.standard.removeObject(forKey: Self.askedKey)
+                self.relaunch()
+            }
+        }
+        do { try tool.run() } catch { message = failure }
+    }
+
+    private func relaunch() {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { [weak self] _, error in
+            let reason = error?.localizedDescription
+            Task { @MainActor in
+                if let reason { self?.message = reason } else { NSApp.terminate(nil) }
+            }
+        }
     }
 
     func openPrivacy(_ service: String) {

@@ -95,12 +95,17 @@ struct ContentView: View {
             .padding(.top, 14)
             .padding(.bottom, 18)
 
-            if !state.hasScreenPermission {
+            if !state.hasScreenPermission || state.screenAccessStuck {
                 HStack(spacing: 10) {
                     Image(systemName: "lock.display").foregroundStyle(.orange)
-                    Text("Allow Screen Recording in System Settings, then reopen Panto.")
+                    Text(state.screenAccessStuck
+                         ? "Already allowed Panto, but it still asks? macOS may remember another copy. Reset access, then allow it again."
+                         : "Allow Screen Recording in System Settings, then reopen Panto.")
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()
+                    if state.screenAccessStuck {
+                        Button("Reset & Reopen", action: state.resetScreenAccess).disabled(!state.canOpen)
+                    }
                     Button("Settings…") { state.openPrivacy("ScreenCapture") }
                 }
                 .font(.callout)
