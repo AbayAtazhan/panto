@@ -1,6 +1,6 @@
 cask "panto" do
-  version "0.7.0"
-  sha256 "fbc0bb0fbfb2138231f98a47b2649cf5b3dff9de653604e4dfa48b1017dbe299"
+  version "0.7.1"
+  sha256 "5e48c4dd04fb29be750337522a7802267da28585d0068c12bb89e558a73b0ae6"
 
   url "https://github.com/AbayAtazhan/panto/releases/download/v#{version}/Panto.dmg"
   name "Panto"
