@@ -1,0 +1,55 @@
+# One-off build of 0.7.1. Lives on this branch only and creates a draft.
+name: Draft Panto 0.7.1
+on:
+  push:
+    branches: [claude/publish-0.7.1]
+permissions:
+  contents: write
+jobs:
+  draft:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      SOURCE: 50d284a6a2eb7cfff632507cf47935273e2a3fde
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 50d284a6a2eb7cfff632507cf47935273e2a3fde
+          persist-credentials: false
+      - name: Create signing identity
+        timeout-minutes: 2
+        run: ./scripts/setup_signing.sh
+      - name: Build universal app
+        env:
+          PANTO_DISTRIBUTION: 1
+          PANTO_UNIVERSAL: 1
+          PANTO_UPDATES: 1
+          PANTO_UPDATE_KEY: XUsfSgFsX168b75um/dD+v5qNj00egpmO8HkxtrUF8o=
+          PANTO_FEED_URL: https://github.com/AbayAtazhan/panto/releases/latest/download/appcast.xml
+        run: |
+          ./scripts/make_app.sh
+          ./scripts/check_signing.sh build/distribution/Panto.app
+          ./scripts/make_dmg.sh
+      - name: Test the packaged app
+        run: |
+          mkdir mount out
+          hdiutil attach build/distribution/Panto-0.7.1.dmg -readonly -nobrowse -mountpoint mount -quiet
+          codesign --verify --deep --strict mount/Panto.app
+          lipo mount/Panto.app/Contents/MacOS/Panto -verify_arch arm64 x86_64
+          [ "$(plutil -extract CFBundleShortVersionString raw mount/Panto.app/Contents/Info.plist)" = 0.7.1 ]
+          [ "$(plutil -extract CFBundleVersion raw mount/Panto.app/Contents/Info.plist)" = 13 ]
+          mount/Panto.app/Contents/MacOS/Panto --selftest
+          hdiutil detach mount -quiet
+      - name: Package
+        run: |
+          cp build/distribution/Panto-0.7.1.dmg out/Panto.dmg
+          ditto -c -k --keepParent build/distribution/Panto.app out/Panto.zip
+          # The feed keeps its valid 0.7.0 signature until it is signed for 0.7.1.
+          curl -fsSL https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/appcast.xml -o out/appcast.xml
+          cd out
+          shasum -a 256 Panto.dmg Panto.zip appcast.xml > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create draft release
+        run: |
+          gh release create v0.7.1 out/* --repo "$GITHUB_REPOSITORY" --draft --target "$SOURCE" --title "Panto 0.7.1" --notes "Draft"
