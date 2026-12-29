@@ -36,7 +36,7 @@ jobs:
           ditto build/Panto.app "$update"
           plutil -replace CFBundleVersion -string 9999 "$update/Contents/Info.plist"
           security unlock-keychain -p panto-dev "$keychain"
-          codesign --force --keychain "$keychain" --sign "Panto Dev" "$update"
+          codesign --force --sign "Panto Dev" "$update"
           requirement=$(codesign -d -r- build/Panto.app 2>/dev/null | sed -n 's/^.*designated => //p')
           # Users do not have or trust this certificate.
           security find-certificate -c "Panto Dev" -p "$keychain" > "$RUNNER_TEMP/cert.pem"

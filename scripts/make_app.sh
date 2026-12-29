@@ -70,7 +70,17 @@ if [ -z "$SIGN_ID" ] && [ -f "$DEV_KEYCHAIN" ] && security find-identity -v -p c
 fi
 SIGN_ID="${SIGN_ID:--}"
 OPTIONS=(--force --sign "$SIGN_ID")
-if [ "$SIGN_ID" = "Panto Dev" ]; then OPTIONS+=(--keychain "$DEV_KEYCHAIN"); fi
+if [ "$SIGN_ID" = "Panto Dev" ]; then
+    # codesign only finds identities in keychains on the user's search list.
+    KEYCHAINS=()
+    while IFS= read -r line; do
+        line="${line#*\"}"
+        KEYCHAINS+=("${line%\"*}")
+    done < <(security list-keychains -d user)
+    if [[ " ${KEYCHAINS[*]-} " != *"$DEV_KEYCHAIN"* ]]; then
+        security list-keychains -d user -s ${KEYCHAINS[@]+"${KEYCHAINS[@]}"} "$DEV_KEYCHAIN"
+    fi
+fi
 if [[ "$SIGN_ID" == "Developer ID Application:"* ]]; then
     OPTIONS+=(--options runtime --timestamp)
 fi
