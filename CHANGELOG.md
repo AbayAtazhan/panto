@@ -15,8 +15,9 @@ versioning: [SemVer](https://semver.org).
   the next change.
 - The display no longer sleeps during a recording, and App Nap no longer slows pointer sampling.
 - Panto explains what to do when Screen Recording is allowed but does not work, and can reset the access itself.
-- Releases use one signing certificate, so later updates should keep the Screen Recording permission. Updating
-  from 0.7.0 or earlier still needs it to be allowed once more.
+- The release script requires a stable signing certificate, so updates signed with the same one should keep the
+  Screen Recording permission. 0.7.1 was signed on a build server with a temporary certificate: updating to it,
+  and from it to the next version, needs the permission to be allowed again.
 - Clearing a caption hides it instead of leaving an empty black box.
 - A deleted camera file shows how to continue instead of a generic error.
 - The Homebrew tap no longer deletes recordings on `brew uninstall --zap`.

@@ -1,7 +1,7 @@
 <p align="center"><img src="press/icon.png" width="96" alt="Panto"></p>
 <h1 align="center">Panto</h1>
 <p align="center"><strong>Record a Mac demo. Let the camera follow your clicks.</strong></p>
-<p align="center">0.7.0 · macOS 15+ · Swift · MIT</p>
+<p align="center">0.7.1 · macOS 15+ · Swift · MIT</p>
 <p align="center"><a href="https://github.com/AbayAtazhan/panto/actions/workflows/build.yml"><img src="https://github.com/AbayAtazhan/panto/actions/workflows/build.yml/badge.svg?branch=main" alt="Build and test"></a></p>
 
 English · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
@@ -10,9 +10,9 @@ Panto records your screen, turns clicks and shortcuts into smooth zooms, and let
 
 <p align="center"><img src="docs/demo.gif" width="760" alt="Synthetic demo of two automatic zooms"></p>
 
-## Download Panto 0.7.0
+## Download Panto 0.7.1
 
-**[Download DMG](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/Panto.dmg)** · [ZIP archive](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/Panto.zip) · [Checksums](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/SHA256SUMS.txt) · [Release notes](https://github.com/AbayAtazhan/panto/releases/tag/v0.7.0)
+**[Download DMG](https://github.com/AbayAtazhan/panto/releases/download/v0.7.1/Panto.dmg)** · [ZIP archive](https://github.com/AbayAtazhan/panto/releases/download/v0.7.1/Panto.zip) · [Checksums](https://github.com/AbayAtazhan/panto/releases/download/v0.7.1/SHA256SUMS.txt) · [Release notes](https://github.com/AbayAtazhan/panto/releases/tag/v0.7.1)
 
 For **Apple Silicon and Intel Macs running macOS 15 or later**. Open the DMG and drag Panto into Applications.
 
@@ -33,7 +33,7 @@ brew install --cask AbayAtazhan/panto/panto
 Or build from the tagged source with Swift 6 and Xcode Command Line Tools:
 
 ```sh
-git clone --branch v0.7.0 --depth 1 https://github.com/AbayAtazhan/panto.git
+git clone --branch v0.7.1 --depth 1 https://github.com/AbayAtazhan/panto.git
 cd panto
 make run
 ```

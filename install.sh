@@ -1,8 +1,8 @@
 #!/bin/bash
 # Install a checked Panto release. Leave verification and recording data intact.
 set -euo pipefail
-version=0.7.0
-digest=fbc0bb0fbfb2138231f98a47b2649cf5b3dff9de653604e4dfa48b1017dbe299
+version=0.7.1
+digest=5e48c4dd04fb29be750337522a7802267da28585d0068c12bb89e558a73b0ae6
 url="https://github.com/AbayAtazhan/panto/releases/download/v$version/Panto.dmg"
 dest=/Applications/Panto.app
 if pgrep -x Panto >/dev/null; then echo "Quit Panto before installing an update."; exit 1; fi

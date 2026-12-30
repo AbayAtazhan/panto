@@ -1,7 +1,7 @@
 <p align="center"><img src="press/icon.png" width="96" alt="Panto"></p>
 <h1 align="center">Panto</h1>
 <p align="center"><strong>录制 Mac 屏幕，自动放大每次点击的重点。</strong></p>
-<p align="center">0.7.0 · macOS 15+ · Swift · MIT</p>
+<p align="center">0.7.1 · macOS 15+ · Swift · MIT</p>
 <p align="center"><a href="https://github.com/AbayAtazhan/panto/actions/workflows/build.yml"><img src="https://github.com/AbayAtazhan/panto/actions/workflows/build.yml/badge.svg?branch=main" alt="Build and test"></a></p>
 
 [English](README.md) · [Русский](README.ru.md) · 简体中文
@@ -10,9 +10,9 @@ Panto 是一款原生 macOS 录屏和剪辑工具。用鼠标点击或快捷键�
 
 <p align="center"><img src="docs/demo.gif" width="760" alt="模拟录屏中的两次自动缩放"></p>
 
-## 下载 Panto 0.7.0
+## 下载 Panto 0.7.1
 
-**[下载 DMG](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/Panto.dmg)** · [ZIP 压缩包](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/Panto.zip) · [校验值](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/SHA256SUMS.txt) · [版本说明](https://github.com/AbayAtazhan/panto/releases/tag/v0.7.0)
+**[下载 DMG](https://github.com/AbayAtazhan/panto/releases/download/v0.7.1/Panto.dmg)** · [ZIP 压缩包](https://github.com/AbayAtazhan/panto/releases/download/v0.7.1/Panto.zip) · [校验值](https://github.com/AbayAtazhan/panto/releases/download/v0.7.1/SHA256SUMS.txt) · [版本说明](https://github.com/AbayAtazhan/panto/releases/tag/v0.7.1)
 
 适用于运行 **macOS 15 或更高版本的 Apple 芯片和 Intel Mac**。打开 DMG，将 Panto 拖入「应用程序」文件夹。
 Panto **尚未经过 Apple 公证**，因此 macOS 会阻止首次打开下载的版本。请先尝试打开一次 Panto，再前往「系统设置 → 隐私与安全性」，向下滚动并点按「仍要打开」（[Apple 说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)）。请仅在信任来源时这样做。
@@ -32,7 +32,7 @@ brew install --cask AbayAtazhan/panto/panto
 或使用 Swift 6 和 Xcode 命令行工具从该版本的源码构建：
 
 ```sh
-git clone --branch v0.7.0 --depth 1 https://github.com/AbayAtazhan/panto.git
+git clone --branch v0.7.1 --depth 1 https://github.com/AbayAtazhan/panto.git
 cd panto
 make run
 ```

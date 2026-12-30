@@ -1,7 +1,7 @@
 <p align="center"><img src="press/icon.png" width="96" alt="Panto"></p>
 <h1 align="center">Panto</h1>
 <p align="center"><strong>Записывайте экран Mac. Panto приблизит место клика.</strong></p>
-<p align="center">0.7.0 · macOS 15+ · Swift · MIT</p>
+<p align="center">0.7.1 · macOS 15+ · Swift · MIT</p>
 <p align="center"><a href="https://github.com/AbayAtazhan/panto/actions/workflows/build.yml"><img src="https://github.com/AbayAtazhan/panto/actions/workflows/build.yml/badge.svg?branch=main" alt="Build and test"></a></p>
 
 [English](README.md) · Русский · [简体中文](README.zh-CN.md)
@@ -10,9 +10,9 @@
 
 <p align="center"><img src="docs/demo.gif" width="760" alt="Два автоматических приближения на тестовой записи"></p>
 
-## Скачать Panto 0.7.0
+## Скачать Panto 0.7.1
 
-**[Скачать DMG](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/Panto.dmg)** · [ZIP-архив](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/Panto.zip) · [Контрольные суммы](https://github.com/AbayAtazhan/panto/releases/download/v0.7.0/SHA256SUMS.txt) · [Описание версии](https://github.com/AbayAtazhan/panto/releases/tag/v0.7.0)
+**[Скачать DMG](https://github.com/AbayAtazhan/panto/releases/download/v0.7.1/Panto.dmg)** · [ZIP-архив](https://github.com/AbayAtazhan/panto/releases/download/v0.7.1/Panto.zip) · [Контрольные суммы](https://github.com/AbayAtazhan/panto/releases/download/v0.7.1/SHA256SUMS.txt) · [Описание версии](https://github.com/AbayAtazhan/panto/releases/tag/v0.7.1)
 
 Для **Mac с Apple Silicon и Intel под управлением macOS 15 или новее**. Откройте DMG и перетащите Panto в «Программы». 
 У Panto пока **нет нотарификации Apple**, поэтому macOS блокирует первый запуск скачанной копии. Чтобы разрешить его, попробуйте открыть Panto, затем зайдите в **Системные настройки → Конфиденциальность и безопасность**, прокрутите вниз и нажмите **«Всё равно открыть»** ([инструкция Apple](https://support.apple.com/ru-ru/guide/mac-help/mh40616/mac)). Делайте так, только если доверяете источнику.
@@ -32,7 +32,7 @@ brew install --cask AbayAtazhan/panto/panto
 Или соберите приложение из исходников этой версии. Нужны Swift 6 и Xcode Command Line Tools:
 
 ```sh
-git clone --branch v0.7.0 --depth 1 https://github.com/AbayAtazhan/panto.git
+git clone --branch v0.7.1 --depth 1 https://github.com/AbayAtazhan/panto.git
 cd panto
 make run
 ```
